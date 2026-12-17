@@ -1,6 +1,6 @@
 globalThis.window=globalThis
 const listeners={}, timers=new Set()
-let init, timerId=0
+let init, timerId=0, failedStatus=0
 const initialized=new Promise(resolve=>init=resolve)
 globalThis.setTimeout=(fn,ms,...args)=>{
   const id=++timerId
@@ -22,10 +22,13 @@ globalThis.lx={
   on(event,fn){listeners[event]=fn},
   send(event,data){if(event==='inited')init(data);return Promise.resolve()},
   request(url,options,cb){
+    if(typeof options==='function'){cb=options;options={}}
     let cancelled=false
     network(url,JSON.stringify(options||{})).then(raw=>{
       const res=JSON.parse(raw)
-      if(!cancelled)cb(null,res,res.body)
+      if(cancelled)return
+      if(res.statusCode>=400)failedStatus=res.statusCode
+      cb(null,res,res.body)
     },err=>{if(!cancelled)cb(err,null,null)})
     return ()=>{cancelled=true}
   },
@@ -47,5 +50,14 @@ async function dispatch(input){
   const info=await initialized
   if(!info || info.status===false || !info.sources)throw Error(info?.message||'初始化失败')
   if(!input)return JSON.stringify(info.sources)
-  return JSON.stringify(await listeners.request(input))
+  if(typeof listeners.request!=='function')throw Error('LX_NO_LISTENER')
+  failedStatus=0
+  try {
+    const result=await listeners.request(input)
+    if(!result && failedStatus)throw Error('HTTP '+failedStatus)
+    return JSON.stringify(result??null)
+  }catch(err){
+    if(failedStatus)throw Error('LX_HTTP_'+failedStatus)
+    throw err
+  }
 }

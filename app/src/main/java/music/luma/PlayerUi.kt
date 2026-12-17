@@ -114,6 +114,7 @@ import kotlin.math.abs
                     Spacer(Modifier.height(if(this@BoxWithConstraints.maxHeight>620.dp)25.dp else 10.dp))
                     SongHeader(bg,false)
                     Spacer(Modifier.weight(1f))
+                    if(P.failure.isNotBlank())Label(P.failure,13,Ink,true,Modifier.padding(vertical=4.dp),2)
                     Transport(bg)
                 }
             }

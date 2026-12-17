@@ -16,6 +16,30 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35])
 class IntegrationTest {
+    @Test fun streamFormats(){
+        val req=DataSpec.Builder().setUri("luma://track/wy%3A123").setPosition(99L).build()
+        val url="https://example.invalid/a?sig=abc%2Bdef"
+        for(raw in listOf(url,"  $url ",url.removePrefix("https:"),url.replace("https:","http:"),
+            JSONObject().put("url",url),JSONObject().put("data",url))){
+            val result=streamSpec(req,raw)
+            check(result.uri.toString()==url)
+            check(result.position==99L)
+        }
+        val headers=JSONObject().put("User-Agent","Luma").put("Referer","https://example.invalid/")
+            .put("Cookie","sensitive").put("Origin","fake\r\nX-Test: value")
+        val nested=JSONObject().put("data",JSONObject().put("url",url).put("headers",headers))
+        check(streamSpec(req,nested).httpRequestHeaders==mapOf("User-Agent" to "Luma","Referer" to "https://example.invalid/"))
+    }
+
+    @Test fun safeErrors(){
+        val spec=DataSpec(Uri.parse("luma://track/wy%3A123"))
+        for(bad in listOf(JSONObject.NULL,"file:///data/test","content://abc","https://x:y@example.com","")){
+            check(runCatching{streamSpec(spec,bad)}.exceptionOrNull() is SourceFailure)
+        }
+        val reason=scriptFailure(Exception("HTTP 403 CERU_KEY-do_not_display"))
+        check("拒绝" in reason && "CERU" !in reason)
+    }
+
     @Test fun openSamples(){
         val app=RuntimeEnvironment.getApplication()
         for(song in demos){
@@ -52,6 +76,16 @@ class IntegrationTest {
                 })
             """)
             check((app.execute("test",song,"lyric") as JSONObject).getString("tlyric").endsWith("Luma你好"))
+            app.scriptFile("test").appendText("""
+                lx.on('request', async () => ({url:'https://example.invalid/audio',headers:{Referer:'https://example.invalid/'}}))
+            """)
+            val result=streamSpec(DataSpec(Uri.parse("luma://track/wy%3A123")),app.execute("test",song))
+            check(result.uri.host=="example.invalid" && result.httpRequestHeaders.containsKey("Referer"))
+            app.scriptFile("test").appendText("""
+                lx.on('request', async () => {throw Error('LX_HTTP_403')})
+            """)
+            val failure=runCatching{app.execute("test",song)}.exceptionOrNull()
+            check(failure!=null && scriptFailure(failure)=="音源接口返回 HTTP 403"){failure.toString()}
         }
         val limit=System.nanoTime()+12_000_000_000L
         while(!job.isCompleted && System.nanoTime()<limit){

@@ -13,6 +13,11 @@ async function check(){
   assert.equal((await req('lyric')).tlyric,'[00:01.00]你好')
   assert.equal(await req('pic'),'https://example.invalid/art.jpg')
   await assert.rejects(req('invalid'))
+  ctx.network=async()=>JSON.stringify({statusCode:403,body:{message:'private'}})
+  ctx.lx.on('request',()=>new Promise((resolve,reject)=>{
+    ctx.lx.request('https://example.invalid',(err,res,body)=>reject(Error(body.message)))
+  }))
+  await assert.rejects(req('musicUrl'),/LX_HTTP_403/)
   console.log('LX bridge tests passed')
 }
 check().catch(err=>{console.error(err);process.exitCode=1})

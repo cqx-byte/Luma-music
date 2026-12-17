@@ -23,6 +23,7 @@ object Playback {
     var current by mutableStateOf(demos.first())
     var queue by mutableStateOf(demos)
     var player by mutableStateOf<Player?>(null)
+    var failure by mutableStateOf("")
     var format by mutableStateOf("")
     var sleepUntil by mutableLongStateOf(0L)
     var preference by mutableStateOf("auto")
@@ -42,7 +43,7 @@ object Playback {
         player?.apply {
             if(isPlaying || (playWhenReady && playbackState==Player.STATE_BUFFERING)) pause()
             else {
-                if(playbackState==Player.STATE_IDLE) prepare()
+                if(playbackState==Player.STATE_IDLE) { failure=""; prepare() }
                 if(playbackState==Player.STATE_ENDED) seekTo(0,0)
                 play()
             }
@@ -51,6 +52,7 @@ object Playback {
     fun play(songs:List<Song>,s:Song,position:Long=0,auto:Boolean=true){
         if(songs.isEmpty())return
         val p=player?:return
+        failure=""
         queue=songs
         current=s
         p.setMediaItems(songs.map {
@@ -81,19 +83,26 @@ class MusicService:MediaSessionService(){
         if(spec.uri.scheme!="luma")return spec
         val s=Playback.queue.find{it.id==spec.uri.lastPathSegment}?:throw IOException("队列已变更")
         val source=Playback.active
-        if(source.isBlank() || !Playback.supports(s,"musicUrl"))throw IOException("请在音源管理中启用支持该平台的音源")
+        if(source.isBlank() || !Playback.supports(s,"musicUrl"))throw SourceFailure("请在音源管理中启用支持该平台的音源")
         val order=qualityOrder(Playback.available(s),Playback.overrides[s.id]?:Playback.preference,
             getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
+        if(order.isEmpty())throw SourceFailure("歌曲与音源没有共同音质")
+        var reason="没有其他可用音质"
         for(q in order){
             if(failures[s.id]?.contains(q)==true)continue
-            val url=try { runBlocking { execute(source,s,type=q) as String } }
-                catch(e:InterruptedException){ throw IOException(e) } catch(e:Exception){continue}
-            if(!url.startsWith("https://")) continue
+            val resolved=try {
+                streamSpec(spec,runBlocking { execute(source,s,type=q) })
+            } catch(e:InterruptedException){
+                throw IOException(e)
+            } catch(e:Exception){
+                reason="$q · "+scriptFailure(e)
+                continue
+            }
             last[s.id]=q
             if(q!=order.first())notice("已切换至 ${qualities[q]}")
-            return spec.withUri(Uri.parse(url))
+            return resolved
         }
-        throw IOException("当前音源没有可用的 HTTPS 音频")
+        throw SourceFailure(reason)
     }
     override fun onCreate(){
         super.onCreate()
@@ -111,6 +120,7 @@ class MusicService:MediaSessionService(){
                 val s=Playback.queue.find{it.id==mediaItem?.mediaId}?:return
                 Playback.current=s
                 Playback.format=""
+                Playback.failure=""
                 failures.clear()
                 last.clear()
                 val copy=Playback.queue
@@ -122,6 +132,7 @@ class MusicService:MediaSessionService(){
             }
             override fun onIsPlayingChanged(isPlaying:Boolean){
                 if(isPlaying){
+                    Playback.failure=""
                     val s=Playback.current
                     scope.launch { database.library().save(Entry(HISTORY,s.id,s.json)) }
                 } else savePosition()
@@ -132,13 +143,19 @@ class MusicService:MediaSessionService(){
                 if(q!=null){
                     val failed=failures.getOrPut(s.id){ConcurrentHashMap.newKeySet()}
                     failed.add(q)
-                    if(Playback.available(s).any{it !in failed}){
+                    val order=qualityOrder(Playback.available(s),Playback.overrides[s.id]?:Playback.preference,
+                        getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
+                    if(order.dropWhile{it!=q}.drop(1).any{it !in failed}){
                         exo.prepare()
                         return
                     }
                 }
                 failures.clear()
-                notice(if(s.remote)"播放失败，请检查网络、音源和可用音质" else "无法读取音频，请重新导入")
+                Playback.failure=if(s.remote) {
+                    val stage=if(q==null)"" else "$q · "
+                    "${s.platform} · $stage"+playbackFailure(error)
+                } else "无法读取音频，请重新导入"
+                notice(Playback.failure)
             }
         })
         val songs=runCatching{

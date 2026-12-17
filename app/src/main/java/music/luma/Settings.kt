@@ -146,7 +146,7 @@ suspend fun Ui.activate(id:String,caps:String){
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState())){
                     TextButton(onClick={if(enabled)job{u.activate("","{}");status="已停用"}else pending=entry}){Text(if(enabled)"停用" else "启用")}
-                    if(enabled)TextButton(onClick={pending=entry}){Text("重测")}
+                    if(enabled)TextButton(onClick={pending=entry}){Text("重测初始化")}
                     if(address!="")TextButton(onClick={import(null,address,entry.id)}){Text("更新")}
                     TextButton(onClick={job{
                         if(enabled)u.activate("","{}")
@@ -192,7 +192,7 @@ suspend fun Ui.activate(id:String,caps:String){
                     u.activate(e.id,caps.toString())
                     val old=meta.optString("old")
                     if(old!=""){u.library.remove("源",old);c.scriptFile(old).delete()}
-                    status="初始化成功，已启用"
+                    status="已启用 · 尚未验证歌曲播放"
                 }
             }){Text("信任并启用")}})
     }
