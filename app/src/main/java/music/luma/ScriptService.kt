@@ -8,6 +8,7 @@ import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.*
 import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
 import org.json.*
@@ -21,6 +22,34 @@ private val client=http.newBuilder().dns(object:Dns { override fun lookup(host:S
             it.isAnyLocalAddress || it.isMulticastAddress || it.hostAddress.orEmpty().startsWith("fd",true) })
     }
 }).followSslRedirects(false).build()
+
+private val cardClient=client.newBuilder().followRedirects(false).build()
+
+internal fun ceruUrl(input:String):HttpUrl {
+    val key=input.filterNot{it.isWhitespace() || it=='\u200B'}
+    require(Regex("CERU_KEY-[A-Za-z0-9_-]{16,256}").matches(key)){"请粘贴完整的 CERU_KEY- 卡密"}
+    return "https://source.shiqianjiang.cn/api/script/lx".toHttpUrl()
+        .newBuilder().addQueryParameter("key",key).build()
+}
+
+internal fun ceruScript(input:String):String {
+    val request=Request.Builder().url(ceruUrl(input)).header("Cache-Control","no-store").build()
+    return try{
+        cardClient.newCall(request).execute().use { response ->
+            when(response.code){
+                401,403 -> error("卡密无效、已过期或没有下载权限")
+                429 -> error("请求过于频繁，请稍后重试")
+            }
+            check(response.isSuccessful){"插件下载失败（${response.code}）"}
+            val source=response.body!!.source()
+            check(!source.request(2_097_153)){"插件过大"}
+            val raw=source.readUtf8().removePrefix("\uFEFF").trimStart()
+            check(raw.length in 1..1048576 && !raw.startsWith("<") &&
+                !raw.startsWith("{\"") && raw.contains("lx")){"未取得洛雪脚本，请检查卡密或联系服务商"}
+            raw
+        }
+    }catch(_:java.io.IOException){error("无法连接聆澜，请检查网络后重试")}
+}
 
 fun download(url:String,options:JSONObject=JSONObject()):String {
     val req=Request.Builder().url(url)
@@ -147,7 +176,7 @@ class ScriptService:Service(){
                 }
                 require(result.length<100000) { "脚本结果过大" }
                 out.putString("ok",result)
-            }catch(e:Throwable){ out.putString("error",e.message?.take(200)?:"脚本运行失败") }
+            }catch(e:Throwable){ out.putString("error",e.message?.replace(Regex("CERU_KEY-[A-Za-z0-9_-]+"),"CERU_KEY-***")?.take(200)?:"脚本运行失败") }
             runCatching{reply.send(Message.obtain().apply{data=out})}
         }
         true

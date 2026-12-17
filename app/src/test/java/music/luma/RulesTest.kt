@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RulesTest {
+    @Test fun ceruImport(){
+        val sample="A1b2".repeat(12)
+        val url=ceruUrl(" CERU_KEY-\n"+sample.chunked(8).joinToString(" ")+"\r\n")
+        assertEquals("https",url.scheme)
+        assertEquals("source.shiqianjiang.cn",url.host)
+        assertEquals("/api/script/lx",url.encodedPath)
+        assertEquals(listOf("CERU_KEY-"+sample),url.queryParameterValues("key"))
+        for(bad in listOf("",sample,"CERU_KEY-short","CERU_KEY-"+sample+"&other=1","https://example.org")){
+            assertThrows(IllegalArgumentException::class.java){ceruUrl(bad)}
+        }
+    }
     private val all=qualities.keys
     @Test fun meteredDefault(){assertEquals(listOf("320k","128k"),qualityOrder(all,"auto",true))}
     @Test fun unlimitedDefault(){assertEquals(listOf("flac","320k","128k"),qualityOrder(all,"auto",false))}

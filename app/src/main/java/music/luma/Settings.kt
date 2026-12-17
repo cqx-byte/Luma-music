@@ -35,6 +35,9 @@ import org.json.*
 import java.time.LocalTime
 import music.luma.Playback as P
 import java.util.UUID
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 @Composable fun SettingsPage(){
     val u=ui
@@ -76,6 +79,8 @@ suspend fun Ui.activate(id:String,caps:String){
     val u=ui
     val c=u.context
     var url by remember{mutableStateOf("")}
+    var card by remember{mutableStateOf("")}
+    var cardDialog by remember{mutableStateOf(false)}
     var pending by remember{mutableStateOf<Entry?>(null)}
     var working by remember{mutableStateOf(false)}
     var status by remember{mutableStateOf("")}
@@ -88,10 +93,11 @@ suspend fun Ui.activate(id:String,caps:String){
             finally{working=false}
         }
     }
-    fun import(uri:Uri?,address:String,old:String=""){
+    fun import(uri:Uri?,address:String,old:String="",key:String?=null){
         job{
             val raw=withContext(Dispatchers.IO){
-                if(uri!=null)c.contentResolver.openInputStream(uri)!!.bufferedReader().use{reader->
+                if(key!=null)ceruScript(key)
+                else if(uri!=null)c.contentResolver.openInputStream(uri)!!.bufferedReader().use{reader->
                     val code=StringBuilder()
                     val buf=CharArray(8192)
                     while(true){
@@ -105,7 +111,8 @@ suspend fun Ui.activate(id:String,caps:String){
             }
             require(raw.length in 1..1048576 && raw.contains("lx")){"请选择有效的洛雪 JS 文件（最多 1M 字符）"}
             val id=UUID.randomUUID().toString()
-            val meta=metadata(raw).put("address",address).put("old",old)
+            val meta=if(key!=null)JSONObject().put("name","聆澜 · 卡密导入").put("author","source.shiqianjiang.cn")
+                else metadata(raw).put("address",address).put("old",old)
             withContext(Dispatchers.IO){c.scriptFile(id).writeText(raw)}
             u.library.save(Entry("源",id,meta.toString()))
             status="导入完成，请确认后启用"
@@ -119,6 +126,7 @@ suspend fun Ui.activate(id:String,caps:String){
             Label("洛雪音乐助手 · JS 脚本",18,bold=true,mod=Modifier.padding(vertical=15.dp))
             Label("脚本可以联网并接收歌曲信息。仅启用你信任的来源。",14,Dim,lines=3)
             Menu("从文件导入",icons.FileOpen){pick.launch(arrayOf("*/*"))}
+            Menu("从卡密导入 · CERU_KEY",icons.Key){if(!working)cardDialog=true}
             OutlinedTextField(url,{url=it},Modifier.fillMaxWidth(),placeholder={Text("https://…/source.js")},singleLine=true,
                 trailingIcon={Glyph(icons.Download,"下载导入"){import(null,url.trim())}})
             if(status.isNotEmpty())Label(status,14,Accent,mod=Modifier.padding(vertical=12.dp),lines=5)
@@ -149,6 +157,25 @@ suspend fun Ui.activate(id:String,caps:String){
                 }
             }
         }
+    }
+    if(cardDialog){
+        fun close(){card="";cardDialog=false}
+        val valid=remember(card){runCatching{ceruUrl(card)}.isSuccess}
+        AlertDialog(onDismissRequest={close()},title={Text("聆澜卡密导入")},
+            text={Column{
+                Text("确认后会将卡密发送至 source.shiqianjiang.cn 下载洛雪插件。插件可能包含卡密，请勿分享。")
+                OutlinedTextField(card,{card=it.take(512)},Modifier.fillMaxWidth().padding(top=12.dp),
+                    label={Text("CERU_KEY- 开头的完整卡密")},singleLine=true,
+                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),
+                    visualTransformation=PasswordVisualTransformation(),
+                    isError=card.isNotEmpty() && !valid,
+                    supportingText={Text(if(card.isNotEmpty() && !valid)"请检查前缀和卡密是否完整" else "自动去除空格与换行")})
+            }},
+            dismissButton={TextButton(onClick={close()}){Text("取消")}},
+            confirmButton={TextButton(enabled=valid && !working,onClick={
+                import(null,"",key=card)
+                close()
+            }){Text("下载导入")}})
     }
     pending?.let{e->
         AlertDialog(onDismissRequest={pending=null},title={Text("信任并运行此脚本？")},
