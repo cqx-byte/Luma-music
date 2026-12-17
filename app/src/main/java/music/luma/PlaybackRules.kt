@@ -7,7 +7,7 @@ private val tag = Regex("""\[(\d+):(\d+)(?:[.:](\d+))?]""")
 private val word = Regex("""<(\d+),(\d+)>([^<]*)""")
 fun lyrics(raw:String, trans:String=""):List<Line> {
     val result = sortedMapOf<Long,Line>()
-    for (row in (raw+"\n"+trans).lines()) {
+    for (row in raw.lineSequence()) {
         val content = row.substringAfterLast(']').trim()
         if (content.isBlank()) continue
         for (match in tag.findAll(row)) {
@@ -18,6 +18,12 @@ fun lyrics(raw:String, trans:String=""):List<Line> {
             }.toList()
             val text = words.takeIf{it.isNotEmpty()}?.joinToString(""){it.second} ?: content
             result[time] = result[time]?.copy(translation=text) ?: Line(time,text,words=words)
+        }
+    }
+    if(result.isNotEmpty() && trans.isNotBlank()){
+        for(line in lyrics(trans)){
+            val original=result[line.ms]?:continue
+            if(line.text!=original.text)result[line.ms]=original.copy(translation=line.text)
         }
     }
     return result.values.toList()

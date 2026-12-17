@@ -175,7 +175,13 @@ import kotlin.math.abs
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal=23.dp).padding(top=22.dp)){
         SongHeader(bg,true)
         if(lines.isEmpty()){
-            Box(Modifier.fillMaxSize().clickable{u.words=false},contentAlignment=Alignment.Center){Label("暂无歌词 · 点击返回",17,Dim)}
+            Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                Label(u.lyricStatus.ifBlank{"暂无歌词"},17,Dim)
+                if(P.current.remote && u.lyricStatus!="正在加载歌词…"){
+                    TextButton(onClick={u.lyricRetry++}){Text("重新加载")}
+                }
+                TextButton(onClick={u.words=false}){Text("返回播放器")}
+            }
         }else{
             BoxWithConstraints(Modifier.fillMaxSize()){
                 val inset=maxHeight*.31f

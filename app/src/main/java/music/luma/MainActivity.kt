@@ -75,6 +75,8 @@ class Ui(val context:Context,val scope:CoroutineScope){
     var playing by mutableStateOf(false)
     var position by mutableLongStateOf(0L)
     var duration by mutableLongStateOf(0L)
+    var lyricStatus by mutableStateOf("")
+    var lyricRetry by mutableIntStateOf(0)
     var lines by mutableStateOf<List<Line>>(emptyList())
     var chart by mutableStateOf<List<Song>>(emptyList())
     var chartError by mutableStateOf(false)
@@ -154,9 +156,10 @@ class Ui(val context:Context,val scope:CoroutineScope){
             delay(if(u.full)100 else 500)
         }
     }
-    LaunchedEffect(P.current,P.active,P.capabilities,u.rows.firstOrNull{it.shelf=="歌词" && it.id==P.current.id}){
+    LaunchedEffect(P.current,P.active,P.capabilities,u.lyricRetry,u.rows.firstOrNull{it.shelf=="歌词" && it.id==P.current.id}){
         val s=P.current
         u.lines=emptyList()
+        u.lyricStatus=""
         val imported=u.rows.find{it.shelf=="歌词" && it.id==s.id}
         when{
             imported!=null -> u.lines=runCatching{lyrics(imported.json)}.getOrDefault(emptyList())
@@ -165,10 +168,19 @@ class Ui(val context:Context,val scope:CoroutineScope){
                 if(s.art.isEmpty() && P.supports(s,"pic"))launch{
                     runCatching{c.execute(P.active,s,"pic") as String}.getOrNull()?.takeIf{it.startsWith("https://")}?.let{P.artwork[s.id]=it}
                 }
-                if(P.supports(s,"lyric"))runCatching{
-                    val data=c.execute(P.active,s,"lyric")
-                    u.lines=if(data is JSONObject)lyrics(data.optString("lxlyric").ifBlank{data.optString("lyric")},data.optString("tlyric"))
-                        else lyrics(data.toString())
+                val source=P.active
+                val script:(suspend ()->Any)?=if(source.isNotBlank() && P.supports(s,"lyric")){
+                    { c.execute(source,s,"lyric") }
+                } else null
+                u.lyricStatus="正在加载歌词…"
+                try{
+                    val result=loadTimedLyrics(script){platformLyrics(s)}
+                    ensureActive()
+                    u.lines=result
+                    u.lyricStatus=if(result.isEmpty())"平台暂无同步歌词" else ""
+                }catch(e:Exception){
+                    ensureActive()
+                    u.lyricStatus="歌词加载失败"
                 }
             }
         }
