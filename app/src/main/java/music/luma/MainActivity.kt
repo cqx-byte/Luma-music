@@ -43,20 +43,21 @@ import android.os.Bundle
 class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(0),androidx.activity.SystemBarStyle.dark(0))
+        enableEdgeToEdge(androidx.activity.SystemBarStyle.light(0,0),androidx.activity.SystemBarStyle.light(0,0))
         val connection=MediaController.Builder(this,SessionToken(this,ComponentName(this,MusicService::class.java))).buildAsync()
         setContent {
             DisposableEffect(Unit){onDispose{MediaController.releaseFuture(connection)}}
-            MaterialTheme(colorScheme=darkColorScheme(primary=Lime,background=Color.Black,surface=Color(0xff171719),onPrimary=Color.Black)){
-                Surface(color=Color.Black,contentColor=Color.White){App()}
+            MaterialTheme(colorScheme=lightColorScheme(primary=Accent,onPrimary=Color.White,background=Color.White,surface=Color.White,onSurface=Ink,onBackground=Ink,surfaceTint=Accent)){
+                Surface(color=Color.White,contentColor=Ink){App()}
             }
         }
     }
 }
 
-val Lime=Color(0xffd7ff36)
-val Dim=Color.White.copy(alpha=.59f)
-val Panel=Color(0xff19191b)
+val Ink=Color(0xff18191c)
+val Accent=Color(0xff426600)
+val Dim=Color(0xff65676e)
+val Panel=Color(0xfff1f2f4)
 val icons=Icons.Rounded
 val LocalUi=staticCompositionLocalOf<Ui>{error("Missing Ui")}
 val ui:Ui @Composable get()=LocalUi.current
@@ -178,7 +179,7 @@ class Ui(val context:Context,val scope:CoroutineScope){
             val bg=rememberLayerBackdrop()
             val overlay=rememberLayerBackdrop()
             Box(Modifier.fillMaxSize().layerBackdrop(overlay)){
-            Box(Modifier.fillMaxSize().layerBackdrop(bg).background(Color.Black).statusBarsPadding()){
+            Box(Modifier.fillMaxSize().layerBackdrop(bg).background(Color.White).statusBarsPadding()){
                 when(u.page){
                     "设置" -> SettingsPage()
                     "音源管理" -> Sources()
@@ -194,18 +195,18 @@ class Ui(val context:Context,val scope:CoroutineScope){
     }
 }
 
-fun Modifier.glass(bg:Backdrop,shape:Shape=CircleShape,tint:Color=Color.White.copy(.11f))=
-    if(android.os.Build.VERSION.SDK_INT<31) clip(shape).background(if(tint.alpha<.2f) Color.White.copy(.16f) else Panel.copy(.94f)).border(1.dp,Color.White.copy(.12f),shape) else drawBackdrop(backdrop=bg,shape={shape},effects={
+fun Modifier.glass(bg:Backdrop,shape:Shape=CircleShape,tint:Color=Color.White.copy(.8f))=
+    if(android.os.Build.VERSION.SDK_INT<31) clip(shape).background(tint).border(1.dp,Ink.copy(.09f),shape) else border(1.dp,Ink.copy(.09f),shape).drawBackdrop(backdrop=bg,shape={shape},effects={
         vibrancy()
         blur(12.dp.toPx())
         lens(17.dp.toPx(),24.dp.toPx(),true,true)
     },onDrawSurface={drawRect(tint)}).clip(shape)
 
-@Composable fun Label(text:String,size:Int=15,color:Color=Color.White,bold:Boolean=false,mod:Modifier=Modifier,lines:Int=1){
+@Composable fun Label(text:String,size:Int=15,color:Color=Ink,bold:Boolean=false,mod:Modifier=Modifier,lines:Int=1){
     Text(text,mod,color,fontSize=size.sp,fontWeight=if(bold)FontWeight.Bold else FontWeight.Normal,
         lineHeight=(size*1.28).sp,maxLines=lines,overflow=TextOverflow.Ellipsis)
 }
-@Composable fun Glyph(icon:ImageVector,name:String,size:Int=24,color:Color=Color.White,click:()->Unit){
+@Composable fun Glyph(icon:ImageVector,name:String,size:Int=24,color:Color=Ink,click:()->Unit){
     IconButton(onClick=click){Icon(icon,name,Modifier.size(size.dp),tint=color)}
 }
 @Composable fun Art(s:Song,m:Modifier){
@@ -220,13 +221,13 @@ fun Modifier.glass(bg:Backdrop,shape:Shape=CircleShape,tint:Color=Color.White.co
 @Composable fun Dock(bg:Backdrop,m:Modifier){
     val u=ui
     Row(m.navigationBarsPadding().padding(horizontal=25.dp,vertical=14.dp).height(62.dp),verticalAlignment=Alignment.CenterVertically){
-        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().glass(bg,tint=Color(0x99161618))){
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().glass(bg,tint=Color.White.copy(.93f))){
             val w=maxWidth/3
             val x by animateDpAsState(w*u.tab,spring(stiffness=430f))
-            Box(Modifier.offset(x).width(w).fillMaxHeight().padding(3.dp).glass(bg,tint=Color.White.copy(.13f)))
+            Box(Modifier.offset(x).width(w).fillMaxHeight().padding(3.dp).glass(bg,tint=Color(0xffe6f3cc)))
             Row{
                 listOf(icons.Explore to "发现",icons.Search to "搜索",icons.PersonOutline to "我的").forEachIndexed{i,(icon,title)->
-                    val color by animateColorAsState(if(i==u.tab)Lime else Color.White)
+                    val color by animateColorAsState(if(i==u.tab)Accent else Ink)
                     Column(Modifier.weight(1f).fillMaxHeight().clickable{u.tab=i},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                         Icon(icon,title,tint=color,modifier=Modifier.size(23.dp))
                         Label(title,11,color,true)
@@ -237,7 +238,7 @@ fun Modifier.glass(bg:Backdrop,shape:Shape=CircleShape,tint:Color=Color.White.co
         Spacer(Modifier.width(10.dp))
         val rotation=remember{Animatable(0f)}
         LaunchedEffect(u.playing){while(u.playing){rotation.animateTo(rotation.value+360,tween(20000,easing=LinearEasing))}}
-        Box(Modifier.size(60.dp).glass(bg,tint=Color(0x99161618)).clickable{u.words=false;u.full=true}.padding(6.dp)){
+        Box(Modifier.size(60.dp).glass(bg,tint=Color.White.copy(.93f)).clickable{u.words=false;u.full=true}.padding(6.dp)){
             Art(P.current,Modifier.fillMaxSize().graphicsLayer{rotationZ=rotation.value}.clip(CircleShape))
         }
     }

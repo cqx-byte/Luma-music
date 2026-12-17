@@ -46,7 +46,7 @@ import kotlin.math.abs
     val c=LocalContext.current
     val s=P.current
     val model=P.artwork[s.id]?:s.art.ifEmpty{R.drawable.logo}
-    var palette by remember {mutableStateOf(listOf(Color(0xff463152),Color(0xff0f181d),Color(0xff282130),Color.Black))}
+    var palette by remember {mutableStateOf(List(4){Color.White})}
     LaunchedEffect(model){
         val art=c.imageLoader.execute(ImageRequest.Builder(c).data(model).size(64).allowHardware(false).build()).drawable
         if(art!=null){
@@ -67,11 +67,11 @@ import kotlin.math.abs
         drawRect(Brush.verticalGradient(colors))
         drawRect(Brush.radialGradient(listOf(colors[2],Color.Transparent),Offset(size.width*offset,size.height*.23f),size.width*1.15f))
         drawRect(Brush.radialGradient(listOf(colors[1],Color.Transparent),Offset(size.width*(1-offset),size.height*.7f),size.width))
-        drawRect(Color.Black.copy(.45f))
+        drawRect(Color.White.copy(.92f))
     }
 }
 
-@Composable fun GlassIcon(bg:Backdrop,icon:ImageVector,name:String,color:Color=Color.White,click:()->Unit){
+@Composable fun GlassIcon(bg:Backdrop,icon:ImageVector,name:String,color:Color=Ink,click:()->Unit){
     Box(Modifier.size(40.dp).glass(bg),contentAlignment=Alignment.Center){
         Glyph(icon,name,21,color,click)
     }
@@ -86,10 +86,10 @@ import kotlin.math.abs
         }
         Column(Modifier.weight(1f).clickable{u.words=!compact}){
             Label(s.title,if(compact)19 else 25,bold=true)
-            Label(s.artist,if(compact)15 else 18,Color.White.copy(.72f))
+            Label(s.artist,if(compact)15 else 18,Ink.copy(.72f))
         }
         val liked=u.liked(s)
-        GlassIcon(bg,if(liked)icons.Favorite else icons.FavoriteBorder,"喜欢",if(liked)Color(0xffff4b77) else Color.White){u.like(s)}
+        GlassIcon(bg,if(liked)icons.Favorite else icons.FavoriteBorder,"喜欢",if(liked)Color(0xffff4b77) else Ink){u.like(s)}
         Spacer(Modifier.width(9.dp))
         GlassIcon(bg,icons.MoreHoriz,"更多"){u.more(s)}
     }
@@ -97,7 +97,7 @@ import kotlin.math.abs
 @Composable fun NowPlaying(){
     val u=ui
     val bg=rememberLayerBackdrop()
-    Box(Modifier.fillMaxSize().background(Color.Black)){
+    Box(Modifier.fillMaxSize().background(Color.White)){
         Aura(bg)
         Crossfade(u.words,animationSpec=tween(320)){words->
             if(words)LyricsPage(bg) else BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal=27.dp)){
@@ -129,23 +129,23 @@ import kotlin.math.abs
     val pos=if(seek>=0) (seek*dur).toLong() else u.position
     var shuffle by remember{mutableStateOf(p?.shuffleModeEnabled==true)}
     var loop by remember{mutableIntStateOf(p?.repeatMode?:0)}
-    Slider(thumb={Box(Modifier.size(9.dp).background(Color.White,CircleShape))},
+    Slider(thumb={Box(Modifier.size(9.dp).background(Ink,CircleShape))},
         track={state->
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(.25f))){
-                Box(Modifier.fillMaxWidth(state.value).fillMaxHeight().background(Color.White.copy(.9f)))
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Ink.copy(.25f))){
+                Box(Modifier.fillMaxWidth(state.value).fillMaxHeight().background(Ink.copy(.9f)))
             }
         },value=(pos.toFloat()/dur).coerceIn(0f,1f),onValueChange={seek=it},
         onValueChangeFinished={p?.seekTo((dur*seek).toLong().coerceAtLeast(0));seek=-1f},
-        colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=Color.White,inactiveTrackColor=Color.White.copy(.25f)),
+        colors=SliderDefaults.colors(thumbColor=Ink,activeTrackColor=Ink,inactiveTrackColor=Ink.copy(.25f)),
         modifier=Modifier.fillMaxWidth().height(36.dp))
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-        Label(clock(pos),13,Color.White.copy(.76f))
+        Label(clock(pos),13,Ink.copy(.76f))
         Row(Modifier.glass(bg).clickable{u.sheet="音质"}.padding(horizontal=12.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
             Icon(icons.GraphicEq,null,Modifier.size(16.dp))
             Spacer(Modifier.width(5.dp))
             Label(P.format.substringBefore(" · ").ifBlank{"音质"},12,bold=true)
         }
-        Label("-"+clock(dur-pos),13,Color.White.copy(.76f))
+        Label("-"+clock(dur-pos),13,Ink.copy(.76f))
     }
     Row(Modifier.fillMaxWidth().height(84.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
         Glyph(if(shuffle)icons.Shuffle else if(loop==1)icons.RepeatOne else if(loop==2)icons.Repeat else icons.TrendingFlat,"播放顺序",22){
@@ -161,7 +161,7 @@ import kotlin.math.abs
     Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.SpaceEvenly){
         Glyph(icons.Subtitles,"歌词",22,Dim){u.words=true}
         Glyph(icons.QueueMusic,"队列",24,Dim){u.sheet="播放队列"}
-        Glyph(icons.Alarm,"定时关闭",22,if(P.sleepUntil>0)Lime else Dim){u.sheet="定时关闭"}
+        Glyph(icons.Alarm,"定时关闭",22,if(P.sleepUntil>0)Accent else Dim){u.sheet="定时关闭"}
     }
 }
 @Composable fun LyricsPage(bg:Backdrop){
@@ -189,12 +189,12 @@ import kotlin.math.abs
                         }.padding(vertical=17.dp)){
                             val text=buildAnnotatedString{
                                 if(d==0 && line.words.isNotEmpty())line.words.forEach{(ms,word)->
-                                    withStyle(SpanStyle(color=if(time>=ms)Color.White else Color.White.copy(.5f))){append(word)}
+                                    withStyle(SpanStyle(color=if(time>=ms)Ink else Dim)){append(word)}
                                 }else append(line.text)
                             }
-                            Text(text,fontWeight=FontWeight.ExtraBold,fontSize=size.sp,lineHeight=(size*1.13).sp,color=Color.White)
+                            Text(text,fontWeight=FontWeight.ExtraBold,fontSize=size.sp,lineHeight=(size*1.13).sp,color=Ink)
                             if(u.pref("translate")!="off" && line.translation.isNotEmpty())
-                                Label(line.translation,17,Color.White.copy(.78f),true,Modifier.padding(top=5.dp),4)
+                                Label(line.translation,17,Ink.copy(.78f),true,Modifier.padding(top=5.dp),4)
                         }
                     }
                 }

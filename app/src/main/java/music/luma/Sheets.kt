@@ -66,7 +66,7 @@ import music.luma.Playback as P
     Box(Modifier.fillMaxSize().imePadding()){
         Box(Modifier.fillMaxSize().background(Color.Black.copy(.38f)).clickable(onClick=close))
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
-            .fillMaxWidth().heightIn(max=480.dp).glass(bg,RoundedCornerShape(30.dp),Color(0xd01b1b1f)).padding(horizontal=23.dp,vertical=13.dp)){
+            .fillMaxWidth().heightIn(max=480.dp).glass(bg,RoundedCornerShape(30.dp),Color.White.copy(.97f)).padding(horizontal=23.dp,vertical=13.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){
                 Label(if(name=="更多")s.title else name,19,bold=true,mod=Modifier.weight(1f))
                 Glyph(icons.Close,"关闭",22,Dim,close)

@@ -61,7 +61,7 @@ import java.util.UUID
                 Glyph(icons.Add,"提前"){u.save("offset",(offset+100).toString())}
             }
             Spacer(Modifier.height(40.dp))
-            Label("Luma Music   0.1",13,Dim)
+            Label("Luma Music   0.1.1",13,Dim)
         }
     }
 }
@@ -121,14 +121,14 @@ suspend fun Ui.activate(id:String,caps:String){
             Menu("从文件导入",icons.FileOpen){pick.launch(arrayOf("*/*"))}
             OutlinedTextField(url,{url=it},Modifier.fillMaxWidth(),placeholder={Text("https://…/source.js")},singleLine=true,
                 trailingIcon={Glyph(icons.Download,"下载导入"){import(null,url.trim())}})
-            if(status.isNotEmpty())Label(status,14,Lime,mod=Modifier.padding(vertical=12.dp),lines=5)
+            if(status.isNotEmpty())Label(status,14,Accent,mod=Modifier.padding(vertical=12.dp),lines=5)
         }
         items(u.rows.filter{it.shelf=="源"}){entry->
             val data=JSONObject(entry.json)
             val enabled=P.active==entry.id
             val address=data.optString("address")
             Column(Modifier.padding(top=14.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(15.dp)){
-                Label(data.optString("name").ifBlank{"自定义音源"}+"  "+data.optString("version"),18,if(enabled)Lime else Color.White,true)
+                Label(data.optString("name").ifBlank{"自定义音源"}+"  "+data.optString("version"),18,if(enabled)Accent else Ink,true)
                 Label(data.optString("author").ifBlank{"未知作者"}+" · "+if(enabled)"已启用" else "未启用",13,Dim)
                 if(address!="")Label(address,12,Dim,lines=2)
                 val caps=data.optJSONObject("sources")

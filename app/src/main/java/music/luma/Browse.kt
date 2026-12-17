@@ -57,7 +57,7 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
         Art(s,Modifier.size(49.dp).clip(RoundedCornerShape(9.dp)))
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)){
-            Label(s.title,16,if(P.current.id==s.id)Lime else Color.White,true)
+            Label(s.title,16,if(P.current.id==s.id)Accent else Ink,true)
             Spacer(Modifier.height(3.dp))
             Label(s.artist+if(s.album.isBlank())"" else " · "+s.album,13,Dim)
         }
@@ -93,7 +93,7 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
             if(ranked.isEmpty() && u.chartError)item{Label("播放一首歌，即可开始记录",15,Dim)}
             itemsIndexed(ranked){i,s->
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Label((i+1).toString().padStart(2,'0'),15,if(i<3)Lime else Dim,true,Modifier.width(34.dp))
+                    Label((i+1).toString().padStart(2,'0'),15,if(i<3)Accent else Dim,true,Modifier.width(34.dp))
                     Track(s,ranked)
                 }
             }
@@ -109,11 +109,11 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
                             Art(first,Modifier.fillMaxSize())
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.62f),Color.Transparent,Color.Black.copy(.68f)))))
                             Column(Modifier.padding(17.dp)){
-                                Label(title,24,bold=true)
+                                Label(title,24,Color.White,bold=true)
                                 Label(if(i==0)"按你的口味一直放" else "今天的新鲜旋律",14,Color.White.copy(.77f))
                             }
                             Row(Modifier.align(Alignment.BottomCenter).padding(14.dp),verticalAlignment=Alignment.CenterVertically){
-                                Label(first.title,16,bold=true,mod=Modifier.weight(1f))
+                                Label(first.title,16,Color.White,bold=true,mod=Modifier.weight(1f))
                                 Box(Modifier.size(45.dp).clip(CircleShape).background(Color.White).clickable{u.play(songs,first)},contentAlignment=Alignment.Center){
                                     Icon(icons.PlayArrow,"播放",tint=Color.Black,modifier=Modifier.size(29.dp))
                                 }
@@ -133,7 +133,7 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
                         Column(Modifier.width(125.dp).clickable{u.open(name,songs)}){
                             Box{
                                 Art(songs.first(),Modifier.size(125.dp).clip(RoundedCornerShape(13.dp)))
-                                Label("▶  ${songs.size} 首",10,bold=true,mod=Modifier.padding(7.dp).background(Color.Black.copy(.38f),CircleShape).padding(6.dp,3.dp))
+                                Label("▶  ${songs.size} 首",10,Color.White,bold=true,mod=Modifier.padding(7.dp).background(Color.Black.copy(.55f),CircleShape).padding(6.dp,3.dp))
                             }
                             Label(name,14,bold=true,mod=Modifier.padding(top=7.dp),lines=2)
                         }
@@ -233,7 +233,7 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
             }
             Spacer(Modifier.height(22.dp))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).clickable{u.open(LIKED,emptyList())}.padding(19.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(icons.Favorite,null,Modifier.size(40.dp),tint=Lime)
+                Icon(icons.Favorite,null,Modifier.size(40.dp),tint=Accent)
                 Spacer(Modifier.width(16.dp))
                 Column{Label(LIKED,19,bold=true);Label("${u.songs(LIKED).size} 首歌曲",13,Dim)}
             }
