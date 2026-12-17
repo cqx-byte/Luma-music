@@ -44,7 +44,7 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
     Row(Modifier.clip(CircleShape).background(Panel).padding(3.dp)){
         names.forEachIndexed{i,text->
             val sel=i==index
-            Label(text,13,if(sel)Color.Black else Dim,true,
+            Label(text,13,if(sel)Accent else Dim,true,
                 Modifier.clip(CircleShape).background(if(sel)Color.White else Color.Transparent).clickable{select(i)}
                     .padding(horizontal=16.dp,vertical=8.dp))
         }
@@ -100,7 +100,10 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
         }else{
             item{
                 val hello=when(LocalTime.now().hour){in 5..11->"早安";in 12..17->"下午好";else->"晚上好"}
-                Label("$hello ${u.pref("name","Chinatsu")}  今日为你推荐",20,bold=true)
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Label("$hello ${u.pref("name","Chinatsu")}",20,bold=true,mod=Modifier.weight(1f,fill=false))
+                    Label("  今日为你推荐",16,Accent,true)
+                }
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
                     itemsIndexed(listOf("猜你喜欢" to recommendations,"每日${daily.size}首" to daily.reversed())){i,(title,songs)->
@@ -184,11 +187,11 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
         items(u.results){Track(it,u.results)}
     }
 }
-@Composable fun Menu(title:String,icon:ImageVector=icons.ChevronRight,subtitle:String="",action:()->Unit){
+@Composable fun Menu(title:String,icon:ImageVector=icons.ChevronRight,subtitle:String="",iconColor:Color=Dim,action:()->Unit){
     Row(Modifier.fillMaxWidth().clickable{action()}.padding(vertical=15.dp),verticalAlignment=Alignment.CenterVertically){
         Label(title,16,bold=true,mod=Modifier.weight(1f))
         if(subtitle!="")Label(subtitle,14,Dim,mod=Modifier.widthIn(max=150.dp))
-        Icon(icon,title,tint=Dim)
+        Icon(icon,title,tint=iconColor)
     }
 }
 @Composable fun Top(title:String){
@@ -233,7 +236,7 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
             }
             Spacer(Modifier.height(22.dp))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).clickable{u.open(LIKED,emptyList())}.padding(19.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(icons.Favorite,null,Modifier.size(40.dp),tint=Accent)
+                Icon(icons.Favorite,null,Modifier.size(40.dp),tint=HeartRed)
                 Spacer(Modifier.width(16.dp))
                 Column{Label(LIKED,19,bold=true);Label("${u.songs(LIKED).size} 首歌曲",13,Dim)}
             }

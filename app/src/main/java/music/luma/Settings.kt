@@ -64,7 +64,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
                 Glyph(icons.Add,"提前"){u.save("offset",(offset+100).toString())}
             }
             Spacer(Modifier.height(40.dp))
-            Label("Luma Music   0.1.1",13,Dim)
+            Label("Luma Music   "+BuildConfig.VERSION_NAME,13,Dim)
         }
     }
 }

@@ -31,6 +31,9 @@ import com.kyant.backdrop.*
 import com.kyant.backdrop.backdrops.*
 import com.kyant.backdrop.effects.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.*
 import java.time.LocalTime
 import music.luma.Playback as P
@@ -54,10 +57,11 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-val Ink=Color(0xff18191c)
-val Accent=Color(0xff426600)
-val Dim=Color(0xff65676e)
-val Panel=Color(0xfff1f2f4)
+val Ink=Color(0xff281923)
+val Accent=Color(0xffac2056)
+val Dim=Color(0xff705863)
+val Panel=Color(0x99f4dce6)
+val HeartRed=Color(0xffed163c)
 val icons=Icons.Rounded
 val LocalUi=staticCompositionLocalOf<Ui>{error("Missing Ui")}
 val ui:Ui @Composable get()=LocalUi.current
@@ -90,8 +94,29 @@ class Ui(val context:Context,val scope:CoroutineScope){
     fun pref(k:String,default:String="")=prefs[stringPreferencesKey(k)]?:default
     fun save(k:String,value:String){scope.launch{context.prefs.edit{it[stringPreferencesKey(k)]=value}}}
     fun songs(shelf:String)=rows.filter{it.shelf==shelf && it.id.isNotEmpty()}.map{Song(it.json)}
-    fun liked(s:Song)=rows.any{it.shelf==LIKED && it.id==s.id}
-    fun like(s:Song){scope.launch{if(liked(s))library.remove(LIKED,s.id) else library.save(Entry(LIKED,s.id,s.json))}}
+    private val pendingLikes=mutableStateMapOf<String,Boolean>()
+    private val likeWrites=Mutex()
+    private fun savedLike(id:String)=rows.any{it.shelf==LIKED && it.id==id}
+    fun liked(s:Song)=pendingLikes[s.id]?:savedLike(s.id)
+    fun like(s:Song){
+        val target=!liked(s)
+        pendingLikes[s.id]=target
+        scope.launch {
+            likeWrites.withLock {
+                if(pendingLikes[s.id]!=target)return@withLock
+                try {
+                    if(target) library.save(Entry(LIKED,s.id,s.json)) else library.remove(LIKED,s.id)
+                    // Keep the immediate tap feedback until Room delivers the updated list.
+                    withTimeoutOrNull(2500){snapshotFlow{savedLike(s.id)}.first{it==target}}
+                } catch(e:Exception){
+                    ensureActive()
+                    context.notice("收藏更新失败，请重试")
+                } finally {
+                    if(pendingLikes[s.id]==target)pendingLikes.remove(s.id)
+                }
+            }
+        }
+    }
     fun more(s:Song){selected=s;sheet="更多"}
     fun open(title:String,list:List<Song>){collection=list;heading=title;page="曲目"}
     fun play(songs:List<Song>,s:Song){
@@ -191,13 +216,16 @@ class Ui(val context:Context,val scope:CoroutineScope){
             val bg=rememberLayerBackdrop()
             val overlay=rememberLayerBackdrop()
             Box(Modifier.fillMaxSize().layerBackdrop(overlay)){
-            Box(Modifier.fillMaxSize().layerBackdrop(bg).background(Color.White).statusBarsPadding()){
+            Box(Modifier.fillMaxSize().layerBackdrop(bg)){
+                PinkFlow(Modifier.fillMaxSize(),moving=!u.full)
+                Box(Modifier.fillMaxSize().statusBarsPadding()){
                 when(u.page){
                     "设置" -> SettingsPage()
                     "音源管理" -> Sources()
                     "曲目" -> CollectionPage()
                     else -> when(u.tab){0->Discover();1->SearchPage();else->Mine()}
                 }
+            }
             }
             if(u.page.isEmpty())Dock(bg,Modifier.align(Alignment.BottomCenter))
             AnimatedVisibility(u.full,enter=slideInVertically(tween(350)){it},exit=slideOutVertically(tween(300)){it}){NowPlaying()}
@@ -233,10 +261,10 @@ fun Modifier.glass(bg:Backdrop,shape:Shape=CircleShape,tint:Color=Color.White.co
 @Composable fun Dock(bg:Backdrop,m:Modifier){
     val u=ui
     Row(m.navigationBarsPadding().padding(horizontal=25.dp,vertical=14.dp).height(62.dp),verticalAlignment=Alignment.CenterVertically){
-        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().glass(bg,tint=Color.White.copy(.93f))){
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().glass(bg,tint=Color.White.copy(.82f))){
             val w=maxWidth/3
             val x by animateDpAsState(w*u.tab,spring(stiffness=430f))
-            Box(Modifier.offset(x).width(w).fillMaxHeight().padding(3.dp).glass(bg,tint=Color(0xffe6f3cc)))
+            Box(Modifier.offset(x).width(w).fillMaxHeight().padding(3.dp).glass(bg,tint=Color(0xf2ffd7e6)))
             Row{
                 listOf(icons.Explore to "发现",icons.Search to "搜索",icons.PersonOutline to "我的").forEachIndexed{i,(icon,title)->
                     val color by animateColorAsState(if(i==u.tab)Accent else Ink)
@@ -250,7 +278,7 @@ fun Modifier.glass(bg:Backdrop,shape:Shape=CircleShape,tint:Color=Color.White.co
         Spacer(Modifier.width(10.dp))
         val rotation=remember{Animatable(0f)}
         LaunchedEffect(u.playing){while(u.playing){rotation.animateTo(rotation.value+360,tween(20000,easing=LinearEasing))}}
-        Box(Modifier.size(60.dp).glass(bg,tint=Color.White.copy(.93f)).clickable{u.words=false;u.full=true}.padding(6.dp)){
+        Box(Modifier.size(60.dp).glass(bg,tint=Color.White.copy(.82f)).clickable{u.words=false;u.full=true}.padding(6.dp)){
             Art(P.current,Modifier.fillMaxSize().graphicsLayer{rotationZ=rotation.value}.clip(CircleShape))
         }
     }

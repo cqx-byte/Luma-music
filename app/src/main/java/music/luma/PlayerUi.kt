@@ -42,33 +42,45 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import kotlin.math.abs
 
+// Read the animation clock during drawing, keeping lists and text out of the frame loop.
+@Composable fun PinkFlow(modifier:Modifier,moving:Boolean=true,cover:Color=Color(0xffffc4d8)){
+    val phase=if(moving){
+        rememberInfiniteTransition(label="粉白流光").animateFloat(
+            0f,6.2831855f,infiniteRepeatable(tween(22000,easing=LinearEasing)),label="光晕位置")
+    }else null
+    val blush=lerp(Color(0xffffbad3),cover,.13f)
+    Canvas(modifier){
+        val t=phase?.value?:0f
+        val x=kotlin.math.sin(t)
+        val y=kotlin.math.cos(t)
+        val w=size.width
+        val h=size.height
+        val radius=maxOf(w,h*.58f)
+        fun glow(color:Color,cx:Float,cy:Float,r:Float){
+            drawRect(Brush.radialGradient(listOf(color,color.copy(alpha=0f)),Offset(w*cx,h*cy),radius*r))
+        }
+        drawRect(Color(0xfffff8fa))
+        glow(blush.copy(.89f),.5f+.49f*x,.09f+.12f*y,.86f)
+        glow(Color(0xffffc0df),.54f-.55f*x,.59f-.16f*y,.87f)
+        glow(Color(0xffffd2c9),.52f+.5f*y,.96f+.08f*x,.79f)
+        glow(Color.White,.46f-.44f*y,.31f+.19f*x,.62f)
+        glow(Color.White,.5f+.46f*x,.78f-.08f*y,.72f)
+    }
+}
+
 @Composable fun Aura(bg:LayerBackdrop){
     val c=LocalContext.current
     val s=P.current
     val model=P.artwork[s.id]?:s.art.ifEmpty{R.drawable.logo}
-    var palette by remember {mutableStateOf(List(4){Color.White})}
+    var hue by remember {mutableStateOf(Color(0xffffc4d8))}
     LaunchedEffect(model){
         val art=c.imageLoader.execute(ImageRequest.Builder(c).data(model).size(64).allowHardware(false).build()).drawable
-        if(art!=null){
-            val bitmap=art.toBitmap(24,24)
-            val samples=List(576){Color(bitmap.getPixel(it%24,it/24))}
-            fun Color.score()=maxOf(red,green,blue)-minOf(red,green,blue)
-            fun Color.distance(other:Color)=abs(red-other.red)+abs(blue-other.blue)+abs(green-other.green)
-            val primary=samples.maxBy{it.score()}
-            val secondary=samples.maxBy{it.score()*it.distance(primary)}
-            val accent=samples.maxBy{it.score()*minOf(it.distance(primary),it.distance(secondary))}
-            palette=listOf(secondary,primary,accent,samples.minBy{it.luminance()})
-        }
+        val bitmap=art?.toBitmap(16,16)
+        hue=if(bitmap==null)Color(0xffffc4d8) else List(256){Color(bitmap.getPixel(it%16,it/16))}
+            .maxBy{maxOf(it.red,it.green,it.blue)-minOf(it.red,it.green,it.blue)}
     }
-    val colors=palette.map{animateColorAsState(it,tween(950)).value}
-    val motion=rememberInfiniteTransition()
-    val offset by motion.animateFloat(.15f,.85f,infiniteRepeatable(tween(14000),RepeatMode.Reverse))
-    Canvas(Modifier.fillMaxSize().layerBackdrop(bg)){
-        drawRect(Brush.verticalGradient(colors))
-        drawRect(Brush.radialGradient(listOf(colors[2],Color.Transparent),Offset(size.width*offset,size.height*.23f),size.width*1.15f))
-        drawRect(Brush.radialGradient(listOf(colors[1],Color.Transparent),Offset(size.width*(1-offset),size.height*.7f),size.width))
-        drawRect(Color.White.copy(.92f))
-    }
+    val color by animateColorAsState(hue,tween(950))
+    PinkFlow(Modifier.fillMaxSize().layerBackdrop(bg),cover=color)
 }
 
 @Composable fun GlassIcon(bg:Backdrop,icon:ImageVector,name:String,color:Color=Ink,click:()->Unit){
@@ -89,8 +101,22 @@ import kotlin.math.abs
             Label(s.artist,if(compact)15 else 18,Ink.copy(.72f))
         }
         val liked=u.liked(s)
-        GlassIcon(bg,if(liked)icons.Favorite else icons.FavoriteBorder,"喜欢",if(liked)Color(0xffff4b77) else Ink){u.like(s)}
-        Spacer(Modifier.width(9.dp))
+        val pulse=remember(s.id){Animatable(1f)}
+        val scope=rememberCoroutineScope()
+        IconToggleButton(checked=liked,onCheckedChange={checked->
+            u.like(s)
+            scope.launch{
+                pulse.snapTo(if(checked)1.32f else .85f)
+                pulse.animateTo(1f,spring(dampingRatio=.54f,stiffness=470f))
+            }
+        },modifier=Modifier.size(48.dp)){
+            Box(Modifier.size(40.dp).glass(bg),contentAlignment=Alignment.Center){
+                Icon(if(liked)icons.Favorite else icons.FavoriteBorder,if(liked)"取消喜欢" else "喜欢",
+                    Modifier.size(24.dp).graphicsLayer{scaleX=pulse.value;scaleY=pulse.value},
+                    tint=if(liked)HeartRed else Ink)
+            }
+        }
+        Spacer(Modifier.width(5.dp))
         GlassIcon(bg,icons.MoreHoriz,"更多"){u.more(s)}
     }
 }
@@ -130,10 +156,10 @@ import kotlin.math.abs
     val pos=if(seek>=0) (seek*dur).toLong() else u.position
     var shuffle by remember{mutableStateOf(p?.shuffleModeEnabled==true)}
     var loop by remember{mutableIntStateOf(p?.repeatMode?:0)}
-    Slider(thumb={Box(Modifier.size(9.dp).background(Ink,CircleShape))},
+    Slider(thumb={Box(Modifier.size(9.dp).background(Accent,CircleShape))},
         track={state->
             Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Ink.copy(.25f))){
-                Box(Modifier.fillMaxWidth(state.value).fillMaxHeight().background(Ink.copy(.9f)))
+                Box(Modifier.fillMaxWidth(state.value).fillMaxHeight().background(Accent))
             }
         },value=(pos.toFloat()/dur).coerceIn(0f,1f),onValueChange={seek=it},
         onValueChangeFinished={p?.seekTo((dur*seek).toLong().coerceAtLeast(0));seek=-1f},

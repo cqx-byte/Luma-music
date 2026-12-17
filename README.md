@@ -1,6 +1,10 @@
 # Luma Music
 
-[v0.1.1 更新说明](https://github.com/cqx-byte/Luma-music/releases/tag/v0.1.1) · 全局浅色主题，播放页保留淡淡的封面配色。在 GitHub 的 Watch → Custom 中勾选 Releases 可订阅后续版本通知。
+[下载 v0.1.2 APK](https://raw.githubusercontent.com/cqx-byte/Luma-music/2e5e501e26d1e686448df4e98a99cdcec7b88bff/Luma-Music-0.1.2-debug.apk) · [更新说明](https://github.com/cqx-byte/Luma-music/releases/tag/v0.1.2) · 粉白流动背景，收藏后立即显示实心红心。
+
+| 发现 | 播放 | 歌词 |
+| --- | --- | --- |
+| ![发现](screenshots/home.png) | ![播放](screenshots/player.png) | ![歌词](screenshots/lyrics.png) |
 
 中文 Android 音乐播放器，最低 Android 8.0。打开「发现」即可播放随应用提供的五首原创器乐小样。小样中的中英语句用于演示歌词时间轴。点击悬浮圆形封面展开播放器，点大封面看歌词，返回键退出歌词，下滑收起播放器。
 

@@ -34,7 +34,7 @@ class ScreenTest {
                 e.recycle()
             }
         }
-        fun capture(page:String){
+        fun capture(page:String):Bitmap{
             repeat(22){looper.idleFor(Duration.ofMillis(80));Thread.sleep(60)}
             val bitmap=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
             var result=-1
@@ -42,12 +42,30 @@ class ScreenTest {
             looper.idleFor(Duration.ofMillis(100))
             check(result==PixelCopy.SUCCESS)
             File("build/$page.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+            return bitmap
+        }
+        fun hasHeart(image:Bitmap,x:Float,y:Float):Boolean {
+            val cx=(image.width*x).toInt()
+            val cy=(image.height*y).toInt()
+            var red=0
+            for(i in cx-50..cx+50)for(j in cy-50..cy+50){
+                val pixel=image.getPixel(i,j)
+                if(android.graphics.Color.red(pixel)>210 && android.graphics.Color.green(pixel)<55 &&
+                    android.graphics.Color.blue(pixel)<94)red++
+            }
+            return red>350
         }
         capture("home")
         tap(.86f,.94f)
-        capture("player")
+        val before=capture("before")
+        tap(.76f,.60f)
+        val liked=capture("player")
+        check(!hasHeart(before,.76f,.60f) && hasHeart(liked,.76f,.60f))
+        check(before.getPixel(60,100)!=liked.getPixel(60,100))
         tap(.5f,.35f)
-        capture("lyrics")
+        check(hasHeart(capture("lyrics"),.77f,.06f))
+        tap(.77f,.06f)
+        check(!hasHeart(capture("unliked"),.77f,.06f))
         activity.pause().stop().destroy()
         service.destroy()
     }

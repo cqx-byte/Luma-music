@@ -66,7 +66,7 @@ import music.luma.Playback as P
     Box(Modifier.fillMaxSize().imePadding()){
         Box(Modifier.fillMaxSize().background(Color.Black.copy(.38f)).clickable(onClick=close))
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
-            .fillMaxWidth().heightIn(max=480.dp).glass(bg,RoundedCornerShape(30.dp),Color.White.copy(.97f)).padding(horizontal=23.dp,vertical=13.dp)){
+            .fillMaxWidth().heightIn(max=480.dp).glass(bg,RoundedCornerShape(30.dp),Color(0xf7fff7fa)).padding(horizontal=23.dp,vertical=13.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){
                 Label(if(name=="更多")s.title else name,19,bold=true,mod=Modifier.weight(1f))
                 Glyph(icons.Close,"关闭",22,Dim,close)
@@ -82,7 +82,7 @@ import music.luma.Playback as P
             }else Column(Modifier.verticalScroll(rememberScrollState())){
                 when(name){
                     "更多" -> {
-                        Menu(if(u.liked(s))"取消喜欢" else "喜欢",icons.Favorite){u.like(s);close()}
+                        Menu(if(u.liked(s))"取消喜欢" else "喜欢",if(u.liked(s))icons.Favorite else icons.FavoriteBorder,iconColor=if(u.liked(s))HeartRed else Ink){u.like(s);close()}
                         Menu("添加到歌单",icons.PlaylistAdd){u.sheet="添加到歌单"}
                         Menu("导入 LRC 歌词",icons.Subtitles){pick.launch(arrayOf("*/*"))}
                         if(s==P.current)Menu("音质与音频信息",icons.GraphicEq){u.sheet="音质"}
