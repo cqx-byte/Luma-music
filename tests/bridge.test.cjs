@@ -1,0 +1,18 @@
+const fs=require('node:fs')
+const assert=require('node:assert/strict')
+const vm=require('node:vm')
+const bridge=fs.readFileSync('app/src/main/assets/lx.js','utf8')
+const source=fs.readFileSync('tests/fixture.js','utf8')
+const ctx=vm.createContext({scriptInfo:{rawScript:source}})
+vm.runInContext(bridge+'\n;(()=>{\n'+source+'\n})();',ctx)
+async function check(){
+  const sources=JSON.parse(await ctx.dispatch(null))
+  assert.deepEqual(sources.wy.qualitys,['128k','320k','flac'])
+  const req=action=>ctx.dispatch({source:'wy',action,info:{musicInfo:{songmid:123},type:'320k'}}).then(JSON.parse)
+  assert.equal(await req('musicUrl'),'https://example.invalid/wy/123/320k')
+  assert.equal((await req('lyric')).tlyric,'[00:01.00]你好')
+  assert.equal(await req('pic'),'https://example.invalid/art.jpg')
+  await assert.rejects(req('invalid'))
+  console.log('LX bridge tests passed')
+}
+check().catch(err=>{console.error(err);process.exitCode=1})

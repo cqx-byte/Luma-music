@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application' version '9.5.3'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0'
+    id 'com.google.devtools.ksp' version '2.3.16'
+}
+android {
+    namespace = 'music.luma'
+    buildToolsVersion = "37.0.0"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    defaultConfig {
+        applicationId = 'music.luma'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1'
+    }
+    buildFeatures { compose = true }
+    testOptions { unitTests.includeAndroidResources = true }
+}
+dependencies {
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.compose.material3:material3:1.4.0'
+    implementation 'androidx.compose.material:material-icons-extended:1.7.8'
+    implementation 'io.github.kyant0:backdrop:2.0.2'
+    implementation 'androidx.media3:media3-exoplayer:1.9.2'
+    implementation 'androidx.media3:media3-session:1.9.2'
+    implementation 'io.coil-kt:coil-compose:2.7.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'io.github.dokar3:quickjs-kt:1.1.3'
+    implementation 'androidx.datastore:datastore-preferences:1.2.0'
+    implementation 'androidx.room:room-runtime:2.8.4'
+    ksp 'androidx.room:room-compiler:2.8.4'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+}
+
+// Use matching host JNI binaries only for local JVM tests.
+configurations { quickJsHost }
+dependencies { quickJsHost 'io.github.dokar3:quickjs-kt-jvm:1.1.3@jar' }
+def hostOs = System.getProperty("os.name").toLowerCase()
+def osName = hostOs.contains("mac") ? "macos" : hostOs.contains("windows") ? "windows" : "linux"
+def arch = System.getProperty("os.arch") in ["aarch64","arm64"] ? "aarch64" : "x64"
+def jniDir = "jni/${osName}_${arch}"
+def nativeOut = layout.buildDirectory.dir("host")
+def unpackJs = tasks.register("unpackTestQuickJs", Copy) {
+    from({ zipTree(configurations.quickJsHost.singleFile) })
+    include "${jniDir}/*"
+    into nativeOut
+}
+tasks.withType(Test).configureEach {
+    dependsOn unpackJs
+    systemProperty "com.dokar.quickjs.library.path", nativeOut.get().dir(jniDir).asFile.absolutePath
+    systemProperty "com.dokar.quickjs.library.name", System.mapLibraryName("quickjs")
+}
