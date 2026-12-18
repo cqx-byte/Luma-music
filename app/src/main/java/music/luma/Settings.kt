@@ -47,7 +47,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
         item{
             Top("设置")
             Menu("昵称",subtitle=u.pref("name","Chinatsu")){u.sheet="昵称"}
-            Menu("音源管理",subtitle=if(P.active=="")"未启用" else "已启用"){u.page="音源管理"}
+            Menu("音源管理",subtitle=u.sourceLabel()){u.page="音源管理"}
             Menu("默认音质",subtitle=qualities[P.preference]?:"自动"){u.sheet="默认音质"}
             Label("自动模式在 Wi-Fi 下优先无损，计费网络优先 320 kbps。",13,Dim,lines=3)
             Spacer(Modifier.height(32.dp))
@@ -75,6 +75,23 @@ suspend fun Ui.activate(id:String,caps:String){
         it[stringPreferencesKey("caps")]=caps
     }
 }
+fun JSONObject.sourceName()=optString("alias").ifBlank{optString("name").ifBlank{"自定义音源"}}
+fun Ui.sourceLabel()=rows.find{it.shelf=="源" && it.id==P.active}?.let{JSONObject(it.json).sourceName()}?:"未启用"
+
+// Only commit the selection once this exact script has initialized successfully.
+suspend fun Ui.switchSource(entry:Entry,init:suspend (String)->JSONObject={context.execute(it) as JSONObject}){
+    val caps=init(entry.id)
+    if(caps.length()==0 || caps.toString().length>=30000)throw SourceFailure("没有可用平台")
+    for(k in caps.keys())caps.getJSONObject(k)
+    if(caps.keys().asSequence().none{key->
+        val actions=caps.getJSONObject(key).optJSONArray("actions")
+        actions!=null && (0 until actions.length()).any{actions.optString(it)=="musicUrl"}
+    })throw SourceFailure("此音源不支持播放")
+    val data=JSONObject(entry.json).put("sources",caps).apply{remove("old")}
+    library.save(entry.copy(json=data.toString()))
+    activate(entry.id,caps.toString())
+}
+
 @Composable fun Sources(){
     val u=ui
     val c=u.context
@@ -82,18 +99,24 @@ suspend fun Ui.activate(id:String,caps:String){
     var card by remember{mutableStateOf("")}
     var cardDialog by remember{mutableStateOf(false)}
     var pending by remember{mutableStateOf<Entry?>(null)}
-    var working by remember{mutableStateOf(false)}
+    val working=u.sourceBusy
+    var editing by remember{mutableStateOf<Entry?>(null)}
+    var deleting by remember{mutableStateOf<Entry?>(null)}
+    val sources=u.rows.filter{it.shelf=="源"}
     var status by remember{mutableStateOf("")}
     fun job(block:suspend ()->Unit){
         if(working)return
-        working=true
+        u.sourceBusy=true
         status="处理中…"
         u.scope.launch{
-            try{block()}catch(e:Exception){status="操作失败 · "+e.message.orEmpty().take(100)}
-            finally{working=false}
+            try{block()}
+            catch(e:TimeoutCancellationException){status="音源请求超时";c.notice(status)}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){status="操作失败 · "+scriptFailure(e);c.notice(status)}
+            finally{u.sourceBusy=false}
         }
     }
-    fun import(uri:Uri?,address:String,old:String="",key:String?=null){
+    fun import(uri:Uri?,address:String,key:String?=null){
         job{
             val raw=withContext(Dispatchers.IO){
                 if(key!=null)ceruScript(key)
@@ -104,20 +127,28 @@ suspend fun Ui.activate(id:String,caps:String){
                         val count=reader.read(buf)
                         if(count<0)break
                         code.append(buf,0,count)
-                        require(code.length<=1048576){"脚本过大"}
+                        if(code.length>1048576)throw SourceFailure("脚本过大")
                     }
                     code.toString()
                 }else JSONObject(download(address)).apply{require(getInt("statusCode") in 200..299)}.getString("body")
             }
-            require(raw.length in 1..1048576 && raw.contains("lx")){"请选择有效的洛雪 JS 文件（最多 1M 字符）"}
+            if(raw.length !in 1..1048576 || !raw.contains("lx"))throw SourceFailure("请选择有效的洛雪 JS 文件（最多 1M 字符）")
             val id=UUID.randomUUID().toString()
             val meta=if(key!=null)JSONObject().put("name","聆澜 · 卡密导入").put("author","source.shiqianjiang.cn")
-                else metadata(raw).put("address",address).put("old",old)
+                else metadata(raw).put("address",address)
+            val base=meta.sourceName()
+            val names=sources.map{JSONObject(it.json).sourceName()}.toSet()
+            if(base in names)meta.put("alias",generateSequence(2){it+1}.map{"$base · $it"}.first{it !in names})
             withContext(Dispatchers.IO){c.scriptFile(id).writeText(raw)}
             u.library.save(Entry("源",id,meta.toString()))
             status="导入完成，请确认后启用"
             url=""
         }
+    }
+    fun select(entry:Entry)=job{
+        u.switchSource(entry)
+        status="已启用 · "+JSONObject(entry.json).sourceName()
+        c.notice(status)
     }
     val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){if(it!=null)import(it,"")}
     LazyColumn(Modifier.fillMaxSize().imePadding(),contentPadding=margins){
@@ -131,32 +162,80 @@ suspend fun Ui.activate(id:String,caps:String){
                 trailingIcon={Glyph(icons.Download,"下载导入"){import(null,url.trim())}})
             if(status.isNotEmpty())Label(status,14,Accent,mod=Modifier.padding(vertical=12.dp),lines=5)
         }
-        items(u.rows.filter{it.shelf=="源"}){entry->
-            val data=JSONObject(entry.json)
+        item{
+            Label("已保存的音源 · ${sources.size}",18,bold=true,mod=Modifier.padding(top=24.dp))
+            Label("点选音源即可切换，初始化失败时保留原音源。",13,Dim,lines=2)
+            if(working)LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=10.dp))
+        }
+        items(sources,key={it.id}){entry->
+            val data=remember(entry.json){JSONObject(entry.json)}
             val enabled=P.active==entry.id
             val address=data.optString("address")
-            Column(Modifier.padding(top=14.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(15.dp)){
-                Label(data.optString("name").ifBlank{"自定义音源"}+"  "+data.optString("version"),18,if(enabled)Accent else Ink,true)
-                Label(data.optString("author").ifBlank{"未知作者"}+" · "+if(enabled)"已启用" else "未启用",13,Dim)
-                if(address!="")Label(address,12,Dim,lines=2)
-                val caps=data.optJSONObject("sources")
-                if(caps!=null)for(key in caps.keys()){
-                    val source=caps.getJSONObject(key)
-                    Label(source.optString("name",key)+"  "+source.optJSONArray("qualitys")?.join(" / ")?.replace("\"","").orEmpty(),13,Dim,lines=3)
+            val caps=data.optJSONObject("sources")
+            var expanded by remember{mutableStateOf(false)}
+            fun choose(){
+                if(enabled)expanded=!expanded
+                else if(caps==null)pending=entry else select(entry)
+            }
+            val shape=RoundedCornerShape(20.dp)
+            Column(Modifier.fillMaxWidth().padding(top=12.dp).clip(shape)
+                .background(if(enabled)Color.White.copy(.8f) else Panel)
+                .border(1.dp,if(enabled)Accent.copy(.35f) else Color.Transparent,shape)){
+                Row(Modifier.fillMaxWidth().clickable(!working){choose()}.padding(vertical=10.dp),
+                    verticalAlignment=Alignment.CenterVertically){
+                    RadioButton(selected=enabled,onClick=null,modifier=Modifier.padding(horizontal=14.dp))
+                    Column(Modifier.weight(1f)){
+                        Label(data.sourceName(),17,if(enabled)Accent else Ink,true,lines=2)
+                        val state=if(enabled)"使用中" else if(caps==null)"待启用" else "点按切换"
+                        Label(state+" · "+data.optString("author").ifBlank{"未知作者"},13,Dim)
+                    }
+                    Glyph(if(expanded)icons.ExpandLess else icons.ExpandMore,"音源详情"){expanded=!expanded}
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState())){
-                    TextButton(onClick={if(enabled)job{u.activate("","{}");status="已停用"}else pending=entry}){Text(if(enabled)"停用" else "启用")}
-                    if(enabled)TextButton(onClick={pending=entry}){Text("重测初始化")}
-                    if(address!="")TextButton(onClick={import(null,address,entry.id)}){Text("更新")}
-                    TextButton(onClick={job{
-                        if(enabled)u.activate("","{}")
-                        u.library.remove("源",entry.id)
-                        c.scriptFile(entry.id).delete()
-                        status="已删除"
-                    }}){Text("删除")}
+                if(expanded)Column(Modifier.padding(horizontal=16.dp)){
+                    Label(data.optString("name")+" "+data.optString("version"),14,bold=true,lines=2)
+                    if(address!="")Label(Uri.parse(address).host.orEmpty(),12,Dim)
+                    if(caps!=null)for(key in caps.keys()){
+                        val source=caps.getJSONObject(key)
+                        val types=source.optJSONArray("qualitys")
+                        Label(source.optString("name",key)+"  "+types?.let{(0 until it.length()).joinToString(" / "){i->it.optString(i)}}.orEmpty(),13,Dim,lines=4)
+                    }
+                    Row{
+                        TextButton(enabled=!working,onClick={if(enabled)job{u.activate("","{}");status="已停用"}else choose()}){Text(if(enabled)"停用" else "启用")}
+                        TextButton(enabled=!working,onClick={editing=entry}){Text("改名")}
+                        TextButton(enabled=!working,onClick={deleting=entry}){Text("删除")}
+                    }
+                    if(enabled || address!="")Row{
+                        if(enabled)TextButton(enabled=!working,onClick={select(entry)}){Text("重测初始化")}
+                        if(address!="")TextButton(enabled=!working,onClick={import(null,address)}){Text("另存新版")}
+                    }
                 }
             }
         }
+    }
+    editing?.let{entry->
+        val data=JSONObject(entry.json)
+        var name by remember(entry.id){mutableStateOf(data.sourceName())}
+        AlertDialog(onDismissRequest={editing=null},title={Text("音源名称")},
+            text={OutlinedTextField(name,{name=it.take(32)},singleLine=true)},
+            dismissButton={TextButton(onClick={editing=null}){Text("取消")}},
+            confirmButton={TextButton(enabled=name.isNotBlank() && !working,onClick={
+                editing=null
+                job{u.library.save(entry.copy(json=data.put("alias",name.trim()).toString()));status="已改名"}
+            }){Text("保存")}})
+    }
+    deleting?.let{entry->
+        AlertDialog(onDismissRequest={deleting=null},title={Text("删除此音源？")},
+            text={Text(JSONObject(entry.json).sourceName()+" 将从设备移除，其他音源会保留。")},
+            dismissButton={TextButton(onClick={deleting=null}){Text("取消")}},
+            confirmButton={TextButton(enabled=!working,onClick={
+                deleting=null
+                job{
+                    if(P.active==entry.id)u.activate("","{}")
+                    u.library.remove("源",entry.id)
+                    withContext(Dispatchers.IO){c.scriptFile(entry.id).delete()}
+                    status="已删除"
+                }
+            }){Text("删除")}})
     }
     if(cardDialog){
         fun close(){card="";cardDialog=false}
@@ -183,17 +262,7 @@ suspend fun Ui.activate(id:String,caps:String){
             dismissButton={TextButton(onClick={pending=null}){Text("取消")}},
             confirmButton={TextButton(onClick={
                 pending=null
-                job{
-                    val caps=c.execute(e.id) as JSONObject
-                    require(caps.length()>0 && caps.toString().length<30000){"没有可用平台"}
-                    for(k in caps.keys())caps.getJSONObject(k)
-                    val meta=JSONObject(e.json).put("sources",caps)
-                    u.library.save(e.copy(json=meta.toString()))
-                    u.activate(e.id,caps.toString())
-                    val old=meta.optString("old")
-                    if(old!=""){u.library.remove("源",old);c.scriptFile(old).delete()}
-                    status="已启用 · 尚未验证歌曲播放"
-                }
+                select(e)
             }){Text("信任并启用")}})
     }
 }

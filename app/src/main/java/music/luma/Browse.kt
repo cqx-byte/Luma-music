@@ -241,9 +241,8 @@ val margins=PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=139.dp)
                 Column{Label(LIKED,19,bold=true);Label("${u.songs(LIKED).size} 首歌曲",13,Dim)}
             }
             Menu(HISTORY,icons.History){u.open(HISTORY,emptyList())}
-            Menu(LOCAL,icons.LibraryMusic,u.songs(LOCAL).size.toString()){u.open(LOCAL,emptyList())}
             Menu("导入本地音乐",icons.FileOpen){importer.launch(arrayOf("audio/*"))}
-            Menu("音源管理",icons.CloudQueue,if(P.active=="")"未启用" else "已启用"){u.page="音源管理"}
+            Menu("音源管理",icons.CloudQueue,u.sourceLabel()){u.page="音源管理"}
             HorizontalDivider(color=Panel)
             Menu("新建歌单",icons.Add){u.sheet="新建歌单"}
         }

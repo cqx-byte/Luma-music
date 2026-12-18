@@ -51,7 +51,10 @@ class MainActivity:ComponentActivity(){
         setContent {
             DisposableEffect(Unit){onDispose{MediaController.releaseFuture(connection)}}
             MaterialTheme(colorScheme=lightColorScheme(primary=Accent,onPrimary=Color.White,background=Color.White,surface=Color.White,onSurface=Ink,onBackground=Ink,surfaceTint=Accent)){
-                Surface(color=Color.White,contentColor=Ink){App()}
+                Surface(color=Color.White,contentColor=Ink){
+                    App()
+                    if(savedInstanceState==null) CubeIntro()
+                }
             }
         }
     }
@@ -87,6 +90,7 @@ class Ui(val context:Context,val scope:CoroutineScope){
     var results by mutableStateOf<List<Song>>(emptyList())
     var query by mutableStateOf("")
     var platform by mutableStateOf("wy")
+    var sourceBusy by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var collection by mutableStateOf<List<Song>>(emptyList())
@@ -168,9 +172,16 @@ class Ui(val context:Context,val scope:CoroutineScope){
     LaunchedEffect(Unit){ c.prefs.data.collect{
         u.prefs=it
         P.preference=u.pref("quality","auto")
+        val switching=P.active.isNotBlank() && P.active!=u.pref("active")
         P.active=u.pref("active")
         P.capabilities=u.pref("caps")
             .ifBlank{"{}"}
+        if(switching){
+            P.overrides.clear()
+            P.artwork.clear()
+            val player=P.player
+            if(P.current.remote && player!=null)P.play(P.queue,P.current,player.currentPosition.coerceAtLeast(0),P.active.isNotEmpty() && player.playWhenReady)
+        }
     } }
     LaunchedEffect(P.player){
         val p=P.player?:return@LaunchedEffect

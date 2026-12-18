@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Looper
 import androidx.media3.datasource.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import androidx.datastore.preferences.core.stringPreferencesKey
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,6 +18,34 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35])
 class IntegrationTest {
+    @Test fun switchAndRetainSources(){
+        val app=RuntimeEnvironment.getApplication()
+        runBlocking{
+            withTimeout(10000){
+                val ui=Ui(app,this)
+                val a=Entry("源","first","""{"name":"A"}""")
+                val b=Entry("源","second","""{"name":"B","old":"first"}""")
+                val key=stringPreferencesKey("active")
+                val caps=stringPreferencesKey("caps")
+                fun init(id:String)=JSONObject().put(id,JSONObject("""{"actions":["musicUrl"],"qualitys":["128k"]}"""))
+                ui.library.save(a)
+                ui.library.save(b)
+                ui.switchSource(a){init(it)}
+                check(runCatching{ui.switchSource(b){JSONObject()}}.isFailure)
+                check(app.prefs.data.first()[key]==a.id)
+                ui.switchSource(b){init(it)}
+                val prefs=app.prefs.data.first()
+                check(prefs[key]==b.id && JSONObject(prefs[caps]!!).has(b.id))
+                val saved=ui.library.entries().first().filter{it.shelf=="源"}
+                check(saved.size==2 && saved.all{JSONObject(it.json).has("sources")})
+                ui.switchSource(saved.single{it.id==a.id}){init(it)}
+                check(app.prefs.data.first()[key]==a.id)
+                ui.activate("","{}")
+                check(app.prefs.data.first()[key]=="" && ui.library.entries().first().size==2)
+            }
+        }
+    }
+
     @Test fun streamFormats(){
         val req=DataSpec.Builder().setUri("luma://track/wy%3A123").setPosition(99L).build()
         val url="https://example.invalid/a?sig=abc%2Bdef"

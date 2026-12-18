@@ -34,8 +34,8 @@ class ScreenTest {
                 e.recycle()
             }
         }
-        fun capture(page:String):Bitmap{
-            repeat(22){looper.idleFor(Duration.ofMillis(80));Thread.sleep(60)}
+        fun capture(page:String,frames:Int=22):Bitmap{
+            repeat(frames){looper.idleFor(Duration.ofMillis(80));Thread.sleep(60)}
             val bitmap=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
             var result=-1
             PixelCopy.request(activity.get().window,bitmap,{result=it},android.os.Handler(Looper.getMainLooper()))
@@ -55,7 +55,34 @@ class ScreenTest {
             }
             return red>350
         }
+        capture("scramble",3)
+        capture("turn",5)
+        val solved=capture("solved",12)
+        check(android.graphics.Color.green(solved.getPixel(view.width/2,view.height/2-100))>220)
         capture("home")
+        kotlinx.coroutines.runBlocking{
+            for(id in listOf("one","two")){
+                app.scriptFile(id).writeText(File("../tests/fixture.js").readText())
+                app.database.library().save(Entry("源",id,"""{"name":"测试音源 $id","author":"Luma","sources":{}}"""))
+            }
+        }
+        val scripts=Robolectric.buildService(ScriptService::class.java).create()
+        Shadows.shadowOf(app).setComponentNameAndServiceForBindService(
+            android.content.ComponentName(app,ScriptService::class.java),scripts.get().onBind(android.content.Intent()))
+        tap(.64f,.945f)
+        capture("mine",12)
+        tap(.25f,.367f)
+        capture("sources",10)
+        tap(.43f,.5f)
+        capture("selected",14)
+        check(Playback.active=="two"){Playback.active}
+        tap(.43f,.622f)
+        capture("switched",14)
+        check(Playback.active=="one"){Playback.active}
+        activity.get().onBackPressedDispatcher.onBackPressed()
+        looper.idleFor(Duration.ofMillis(250))
+        activity.get().onBackPressedDispatcher.onBackPressed()
+        capture("returned",10)
         tap(.86f,.94f)
         val before=capture("before")
         tap(.76f,.60f)
@@ -67,6 +94,7 @@ class ScreenTest {
         tap(.77f,.06f)
         check(!hasHeart(capture("unliked"),.77f,.06f))
         activity.pause().stop().destroy()
+        scripts.destroy()
         service.destroy()
     }
 }
