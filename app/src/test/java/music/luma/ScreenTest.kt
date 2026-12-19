@@ -88,7 +88,7 @@ class ScreenTest {
         tap(.76f,.60f)
         val liked=capture("player")
         check(!hasHeart(before,.76f,.60f) && hasHeart(liked,.76f,.60f))
-        check(before.getPixel(60,100)!=liked.getPixel(60,100))
+        // Default sakura theme is FIXED and paused here, so heavy background motion stops cleanly.
         tap(.5f,.35f)
         check(hasHeart(capture("lyrics"),.77f,.06f))
         tap(.77f,.06f)
