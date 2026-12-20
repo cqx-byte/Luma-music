@@ -16,7 +16,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.catch
 import music.luma.coverflow.CoverFlowController
 import music.luma.coverflow.Media3CoverFlowController
 import org.json.*
@@ -141,10 +140,7 @@ class MusicService:MediaSessionService(){
         }
         Playback.play(resume.songs, resume.songs[resume.index], resume.position, false, resume.index)
         scope.launch {
-            prefs.data.catch { error ->
-                if (error !is IOException) throw error
-                notice("音源设置读取失败，请重试")
-            }.collect { Playback.updateSource(it) }
+            observeSettings { notice("设置读取失败，正在重试") }.collect { Playback.updateSource(it) }
         }
         exo.addListener(object:Player.Listener{
             override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
@@ -156,7 +152,9 @@ class MusicService:MediaSessionService(){
                 Playback.failure=""
                 failures.clear()
                 last.clear()
-                savePosition()
+                // Restoration happens before this listener is attached. Only a later
+                // playlist replacement may supersede an unreadable saved queue.
+                savePosition(playlistChanged = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo, reason: Int) = savePosition()
@@ -212,10 +210,10 @@ class MusicService:MediaSessionService(){
             }
         }
     }
-    private fun savePosition(){
+    private fun savePosition(playlistChanged: Boolean = false){
         val index = exo.currentMediaItemIndex
         if (Playback.queue.getOrNull(index)?.id != exo.currentMediaItem?.mediaId) return
-        store.save(Playback.queue, index, exo.currentPosition)
+        store.save(Playback.queue, index, exo.currentPosition, playlistChanged)
     }
     override fun onGetSession(controllerInfo:MediaSession.ControllerInfo)=session
     override fun onDestroy(){

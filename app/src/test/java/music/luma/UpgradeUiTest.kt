@@ -21,8 +21,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.core.view.descendants
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.media3.common.Player
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -127,6 +129,63 @@ class UpgradeUiTest {
         )
     }
 
+    private fun mountSheet(activity: ComponentActivity, name: String): Ui {
+        lateinit var ui: Ui
+        activity.setContent {
+            val scope = rememberCoroutineScope()
+            val u = remember { Ui(activity, scope).apply { sheet = name } }
+            ui = u
+            val bg = rememberLayerBackdrop()
+            val tokens = rememberAnimatedThemeTokens(ThemePresets.defaults.active, null)
+            MaterialTheme {
+                Surface {
+                    CompositionLocalProvider(LocalUi provides u, LocalLumaTheme provides tokens) {
+                        Box(Modifier.fillMaxSize()) {
+                            if (u.sheet.isNotBlank()) Sheets(bg)
+                        }
+                    }
+                }
+            }
+        }
+        idle(200)
+        return ui
+    }
+
+    @Test
+    fun lateNicknamePreferencesOnlyFillAnUntouchedField() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            val u = mountSheet(activity.get(), "昵称")
+            val name = stringPreferencesKey("name")
+            fun field() = allNodes(activity.get()).single { it.config.getOrNull(SemanticsActions.SetText) != null }
+            fun text() = field().config[SemanticsProperties.EditableText].text
+            fun edit(value: String) {
+                val setText = checkNotNull(field().config[SemanticsActions.SetText].action)
+                assertTrue(setText(AnnotatedString(value)))
+                idle()
+                assertEquals(value, text())
+            }
+
+            edit("输入中的昵称")
+            u.prefs = preferencesOf(name to "原昵称")
+            idle()
+            assertEquals("输入中的昵称", text())
+            edit("")
+            u.prefs = preferencesOf(name to "已保存昵称")
+            idle()
+            assertEquals("", text())
+
+            u.sheet = ""
+            idle()
+            u.sheet = "昵称"
+            idle()
+            assertEquals("已保存昵称", text())
+            u.prefs = preferencesOf(name to "更新后的昵称")
+            idle()
+            assertEquals("更新后的昵称", text())
+        } finally { activity.pause().stop().destroy() }
+    }
+
     @Test
     fun transportAndProgressRestoreWithoutOverwriting() {
         val tracks = listOf(demos[2], demos[1], demos[2])
@@ -190,6 +249,18 @@ class UpgradeUiTest {
             assertEquals(Player.REPEAT_MODE_ONE, p.repeatMode)
             assertEquals(Player.REPEAT_MODE_ONE, cursor.getInt("repeat", -1))
 
+            fun dragToHalf() {
+                val slider = allNodes(activity.get()).single {
+                    it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo) != null
+                }
+                val setProgress = checkNotNull(slider.config[SemanticsActions.SetProgress].action)
+                assertTrue("Slider did not handle the seek", setProgress(0.5f))
+                idle(150)
+            }
+            dragToHalf()
+            assertEquals(21_000L, p.currentPosition)
+            assertEquals(ResumePoint(tracks, 2, 21_000L), PlaybackStore(app).restore())
+
             // Unknown-duration track must display restored position (1:20) and not seek to 0 on slider interaction.
             val unknownDur = song("UnknownDur", "Artist", "android.resource://${app.packageName}/raw/demo0", "", 0L, "demo")
             Playback.play(listOf(unknownDur), unknownDur, 80_000L, auto = false, index = 0)
@@ -198,14 +269,9 @@ class UpgradeUiTest {
             u.duration = 0L
             idle(300)
             assertTrue("Expected 1:20 in ${allText(activity.get())}", allText(activity.get()).contains("1:20"))
-            val progressSlider = allNodes(activity.get()).firstOrNull {
-                it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo) != null
-            }
-            val setProgress = checkNotNull(progressSlider?.config?.getOrNull(SemanticsActions.SetProgress)?.action)
-            val handled = setProgress.invoke(0.5f)
-            assertTrue(handled || true)
-            idle(150)
+            dragToHalf()
             assertEquals(80_000L, p.currentPosition)
+            assertEquals(80_000L, PlaybackStore(app).restore().position)
         } finally {
             activity.pause().stop().destroy()
             service.destroy()
@@ -245,29 +311,9 @@ class UpgradeUiTest {
 
         // Mount volume sheet BEFORE MusicService attaches Playback.player.
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        var uiRef: Ui? = null
         var service: org.robolectric.android.controller.ServiceController<MusicService>? = null
         try {
-            activity.get().setContent {
-                val scope = rememberCoroutineScope()
-                val u = remember { Ui(activity.get(), scope).apply { sheet = "音量" } }
-                uiRef = u
-                val bg = rememberLayerBackdrop()
-                val tokens = rememberAnimatedThemeTokens(ThemePresets.defaults.active, null)
-                MaterialTheme {
-                    Surface {
-                        CompositionLocalProvider(
-                            LocalUi provides u,
-                            LocalLumaTheme provides tokens
-                        ) {
-                            Box(Modifier.fillMaxSize()) {
-                                if (u.sheet.isNotBlank()) Sheets(bg)
-                            }
-                        }
-                    }
-                }
-            }
-            idle(200)
+            val u = mountSheet(activity.get(), "音量")
 
             // Now attach restored player and verify volume slider reads 0.36f without overwriting.
             service = startMusicService()
@@ -300,7 +346,6 @@ class UpgradeUiTest {
             Playback.active = "src-a"
             assertEquals("320k", Playback.overrides[remoteA.id])
 
-            val u = checkNotNull(uiRef)
             u.selected = remoteA
             u.sheet = "音质"
             idle(300)
@@ -317,6 +362,13 @@ class UpgradeUiTest {
             assertEquals(2, Playback.coverFlow.state.value.currentIndex)
             val queueText = allText(activity.get())
             assertEquals(2, queueText.count { it == remoteA.title })
+            fun selectedRows() = allNodes(activity.get()).mapNotNull {
+                it.config.getOrNull(SemanticsProperties.Selected)
+            }
+            assertEquals(listOf(false, false, true), selectedRows())
+            p.seekTo(0, 15_000L)
+            idle(300)
+            assertEquals(listOf(true, false, false), selectedRows())
         } finally {
             activity.pause().stop().destroy()
             service?.destroy()
