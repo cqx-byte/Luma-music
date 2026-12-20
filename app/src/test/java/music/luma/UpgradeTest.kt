@@ -47,8 +47,40 @@ class UpgradeTest {
         val prefs = app.getSharedPreferences("playback_queue", 0)
         prefs.edit().putString("songs", "broken").apply()
         val service = Robolectric.buildService(MusicService::class.java).create()
-        service.destroy()
+        try {
+            Playback.player!!.seekTo(1, 5_000L)
+        } finally { service.destroy() }
         assertEquals("broken", prefs.getString("songs", null))
+    }
+
+    @Test fun replacingAnUnreadableQueueResumesSavingWithoutLosingTheOriginal() {
+        val prefs = app.getSharedPreferences("playback_queue", 0)
+        prefs.edit().putString("songs", "broken").apply()
+        val tracks = listOf(demos[3], demos[1], demos[3])
+        val first = Robolectric.buildService(MusicService::class.java).create()
+        try {
+            Playback.play(tracks, tracks[2], 10_000L, auto = false, index = 2)
+            assertEquals(ResumePoint(tracks, 2, 10_000L), PlaybackStore(app).restore())
+            Playback.player!!.seekTo(12_000L)
+        } finally { first.destroy() }
+
+        val next = Robolectric.buildService(MusicService::class.java).create()
+        try {
+            assertEquals(tracks, Playback.queue)
+            assertEquals(2, Playback.player!!.currentMediaItemIndex)
+            assertEquals(12_000L, Playback.player!!.currentPosition)
+            assertEquals("broken", prefs.getString("unreadableSongs", null))
+        } finally { next.destroy() }
+    }
+
+    @Test fun explicitDemoPlaylistReplacesFallbackButKeepsBrokenLegacyFile() {
+        val legacy = File(app.filesDir, "queue.json").apply { writeText("broken") }
+        val service = Robolectric.buildService(MusicService::class.java).create()
+        try {
+            Playback.play(demos, demos[1], 7_000L, auto = false)
+        } finally { service.destroy() }
+        assertEquals(ResumePoint(demos, 1, 7_000L), PlaybackStore(app).restore())
+        assertEquals("broken", legacy.readText())
     }
 
     @Test fun pausedSeekDuplicateTracksAndControlsSurviveServiceRestart() {

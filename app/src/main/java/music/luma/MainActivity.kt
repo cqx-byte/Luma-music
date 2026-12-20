@@ -56,7 +56,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -304,12 +303,7 @@ fun App(themeRepoOverride: ThemeRepository? = null) {
     }
     LaunchedEffect(Unit) { u.library.entries().collect { u.rows = it } }
     LaunchedEffect(controller.subscribeRetry) {
-        c.prefs.data.catch { error ->
-            if (error !is java.io.IOException) throw error
-            c.notice("设置读取失败，请重试")
-        }.collect {
-            u.prefs = it
-        }
+        c.observeSettings().collect { u.prefs = it }
     }
     LaunchedEffect(P.player, u.full, P.current) {
         val p = P.player

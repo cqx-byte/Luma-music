@@ -45,15 +45,22 @@ internal class PlaybackStore(context: Context) {
         }
     }
 
-    fun save(songs: List<Song>, index: Int, position: Long) {
+    fun save(songs: List<Song>, index: Int, position: Long, playlistChanged: Boolean = false) {
         val song = songs.getOrNull(index) ?: return
-        if (unreadable) return
+        // Seeking or stopping the fallback queue must leave the original record intact.
+        if (unreadable && !playlistChanged) return
         fun SharedPreferences.Editor.point(token: String) =
             putString("generation", token).putInt("index", index)
                 .putString("id", song.id).putLong("ms", position.coerceAtLeast(0))
-        if (songs !== previous) {
+        if (unreadable || songs !== previous) {
             val token = UUID.randomUUID().toString()
-            queue.edit().point(token).putString("songs", JSONArray(songs.map { it.json }).toString()).apply()
+            val edit = queue.edit().point(token)
+            if (unreadable) {
+                // Preserve one damaged payload alongside its replacement. Legacy queue.json stays untouched.
+                queue.all["songs"]?.let { edit.putString("unreadableSongs", it.toString()) }
+            }
+            edit.putString("songs", JSONArray(songs.map { it.json }).toString()).apply()
+            unreadable = false
             previous = songs
             generation = token
         }

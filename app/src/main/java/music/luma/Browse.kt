@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -391,12 +392,15 @@ fun Menu(
     icon: ImageVector = icons.ChevronRight,
     subtitle: String = "",
     iconColor: Color = Color.Unspecified,
+    selected: Boolean? = null,
     action: () -> Unit
 ) {
     val colors = luma.global
     val resolvedIcon = if (iconColor == Color.Unspecified) colors.dim else iconColor
+    val interaction = if (selected == null) Modifier.clickable(onClick = action)
+        else Modifier.selectable(selected, onClick = action)
     Row(
-        Modifier.fillMaxWidth().clickable { action() }.padding(vertical = 15.dp),
+        Modifier.fillMaxWidth().then(interaction).padding(vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Label(title, 16, colors.text, bold = true, mod = Modifier.weight(1f))

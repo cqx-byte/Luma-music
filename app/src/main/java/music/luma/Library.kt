@@ -5,12 +5,24 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.retryWhen
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 val Context.prefs by preferencesDataStore(name="luma")
+
+// Keep the last good settings while storage is unavailable. Cancellation stops the retry delay.
+internal fun Context.observeSettings(onFirstFailure: () -> Unit = {}) = prefs.data.retryWhen { error, attempt ->
+    if (error !is IOException) return@retryWhen false
+    if (attempt == 0L) onFirstFailure()
+    delay(250L shl attempt.coerceAtMost(6).toInt()) // 250 ms, 500 ms, …, at most 16 s
+    true
+}
+
 const val LOCAL="本地音乐"
 const val HISTORY="最近播放"
 const val LIKED="我喜欢的音乐"

@@ -54,10 +54,6 @@ fun Sheets(bg: Backdrop) {
     val name = u.sheet
     val close = { u.sheet = "" }
     val c = u.context
-    val savedName = u.pref("name", "Chinatsu")
-    var input by remember(name, if (name == "昵称") savedName else "") {
-        mutableStateOf(if (name == "昵称") savedName else "")
-    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) u.scope.launch(Dispatchers.IO) {
             runCatching {
@@ -105,14 +101,16 @@ fun Sheets(bg: Backdrop) {
                 val snapshot by P.coverFlow.state.collectAsState()
                 val currentIndex = snapshot.currentIndex?.takeIf { P.queue.getOrNull(it) == P.current }
                     ?: p?.currentMediaItemIndex?.takeIf { P.queue.getOrNull(it) == P.current }
+                    ?: P.queue.indexOf(P.current)
                 LazyColumn {
                     itemsIndexed(P.queue) { i, item ->
-                        val isCurrent = if (currentIndex != null) i == currentIndex else P.current == item
+                        val isCurrent = i == currentIndex
                         Menu(
                             item.title,
                             if (isCurrent) icons.GraphicEq else icons.PlayArrow,
                             item.artist,
-                            iconColor = if (isCurrent) colors.accent else colors.dim
+                            iconColor = if (isCurrent) colors.accent else colors.dim,
+                            selected = isCurrent
                         ) {
                             p?.seekToDefaultPosition(i)
                             if (p?.playbackState == Player.STATE_IDLE) p.prepare()
@@ -144,9 +142,12 @@ fun Sheets(bg: Backdrop) {
                         }
                     }
                     "昵称", "新建歌单", "新建并添加" -> {
+                        // A null draft follows the initial preference load. Even an empty edit belongs to the user.
+                        var draft by remember(name) { mutableStateOf<String?>(null) }
+                        val input = draft ?: if (name == "昵称") u.pref("name", "Chinatsu") else ""
                         OutlinedTextField(
                             input,
-                            { input = it.take(32) },
+                            { draft = it.take(32) },
                             Modifier.fillMaxWidth(),
                             singleLine = true,
                             colors = themedTextFieldColors(colors)
