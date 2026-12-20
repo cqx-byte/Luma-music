@@ -11,12 +11,39 @@ android {
         applicationId = 'music.luma'
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = '0.1.3'
+        versionCode = 8
+        versionName = '0.1.5'
+        manifestPlaceholders = [appLabel: 'Luma Music']
+    }
+    buildTypes {
+        upgradeCheck {
+            initWith debug
+            applicationIdSuffix = '.upgradecheck'
+            manifestPlaceholders = [appLabel: 'Luma Music 升级验证']
+            matchingFallbacks = ['debug']
+        }
+        preview {
+            initWith debug
+            applicationIdSuffix = '.preview'
+            manifestPlaceholders = [appLabel: 'Luma Music 试用版']
+            matchingFallbacks = ['debug']
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.includeAndroidResources = true }
 }
+// Only the isolated verification app accepts test version overrides.
+androidComponents {
+    onVariants(selector().withBuildType("upgradeCheck")) { variant ->
+        def step = providers.gradleProperty("upgradeStep").getOrElse("1").toInteger()
+        if (!(step in [1, 2])) throw new GradleException("upgradeStep must be 1 or 2")
+        variant.outputs.each { output ->
+            output.versionCode.set(step)
+            output.versionName.set("upgrade-" + step)
+        }
+    }
+}
+ksp { arg("room.schemaLocation", file("schemas").absolutePath) }
 dependencies {
     implementation 'androidx.activity:activity-compose:1.13.0'
     implementation 'androidx.compose.material3:material3:1.4.0'

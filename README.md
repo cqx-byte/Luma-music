@@ -37,6 +37,12 @@
 
 ## 构建与验证
 
+从 v0.1.5 开始，正式更新使用固定签名。请参阅[覆盖更新、签名配置和升级测试](docs/Android-Upgrade.md)。上方的 v0.1.3 下载链接仍指向旧调试包。完成首次切换后，请只安装使用同一正式签名的新版 APK。
+
+**已安装上方 GitHub 版 v0.1.3 的用户请保留原应用。** 本机生成的 v0.1.4 调试包与旧版签名不同，无法覆盖安装。卸载旧版会删除应用内的歌单、收藏、音源和设置。可用 `./gradlew assemblePreview` 构建并存的「Luma Music 试用版」(`music.luma.preview`)，输出到 `app/build/outputs/apk/preview/app-preview.apk`。试用版使用独立数据，不会自动迁移旧版内容。
+
+若要为 GitHub 版原地升级，需要使用原签名私钥，保留包名 `music.luma`。用 `apksigner verify --print-certs` 检查签名证书 SHA-256 是否与 v0.1.3 的 `150e4dd396eb9cce16ea90187f71b44b8b268b360a8474dc58e44ccb143a896a` 一致。仅证书名称相同无法确认兼容性。
+
 使用 JDK 21、Android SDK Platform 37.2、Build Tools 37.0.0。通过 Android Studio 打开根目录，或配置 ANDROID_HOME 后运行以下命令。
 
 ```sh
@@ -46,4 +52,4 @@ node tests/bridge.test.cjs
 
 APK 输出到 app/build/outputs/apk/debug/app-debug.apk。首次构建需联网下载 Gradle、Maven 依赖和 Robolectric 运行时。Android 13 及以上启用 Kyant0 Backdrop 的折射和模糊，Android 12 使用模糊，旧系统使用半透明描边。测试渲染图写入 app/build 目录。
 
-Debug APK 用于试装。发布前请使用自己的签名，并在真机验证音频焦点、锁屏、蓝牙、通知、长时间后台播放、网络切换及具体脚本兼容性。
+Debug APK 用于开发测试。正式版应沿用原签名，并在真机验证音频焦点、锁屏、蓝牙、通知、长时间后台播放、网络切换及具体脚本兼容性。

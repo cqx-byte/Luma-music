@@ -33,7 +33,7 @@ fun song(name:String,artist:String,uri:String,art:String,duration:Long,source:St
         .put("duration",duration).put("source",source).put("img",art).put("albumName",album).toString())
 
 val demos=listOf("Into the Quiet","日落之前","Velvet Sky","潮汐来信","After Hours").mapIndexed { i,title ->
-    val base="android.resource://music.luma/"
+    val base="android.resource://${BuildConfig.APPLICATION_ID}/"
     song(title,listOf("Luma Ensemble","暮色电台","Nocturne","澄海","Luma Ensemble")[i],
         base+"raw/demo"+i,base+"drawable/art"+i,42000,"demo","Horizon · 试听")
 }
@@ -71,7 +71,8 @@ data class Entry(val shelf:String,val id:String,val json:String,val added:Long=S
     @Query("DELETE FROM Entry WHERE shelf=:shelf AND id=:id") suspend fun remove(shelf:String,id:String)
     @Query("DELETE FROM Entry WHERE shelf=:shelf") suspend fun clear(shelf:String)
 }
-@Database(entities=[Entry::class],version=1,exportSchema=false)
+// Store the v1 baseline for future migrations. Never silently recreate a user's library.
+@Database(entities=[Entry::class],version=1,exportSchema=true)
 abstract class MusicDatabase:RoomDatabase() { abstract fun library():Library }
 val Context.database:MusicDatabase get() = synchronized(MusicDatabase::class.java) {
     db ?: Room.databaseBuilder(applicationContext,MusicDatabase::class.java,"music.db").build().also { db=it }
