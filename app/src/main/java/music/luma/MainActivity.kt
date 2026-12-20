@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -99,13 +100,18 @@ val icons = Icons.Rounded
 val LocalUi = staticCompositionLocalOf<Ui> { error("Missing Ui") }
 val ui: Ui @Composable get() = LocalUi.current
 
-class Ui(val context: Context, val scope: CoroutineScope) {
+class Ui(
+    val context: Context,
+    val scope: CoroutineScope,
+    fullState: MutableState<Boolean> = mutableStateOf(false),
+    wordsState: MutableState<Boolean> = mutableStateOf(false)
+) {
     val library = context.database.library()
     var tab by mutableIntStateOf(0)
     var page by mutableStateOf("")
     var editorReturnPage by mutableStateOf("外观与主题")
-    var full by mutableStateOf(false)
-    var words by mutableStateOf(false)
+    var full by fullState
+    var words by wordsState
     var sheet by mutableStateOf("")
     var selected by mutableStateOf(demos.first())
     var rows by mutableStateOf<List<Entry>>(emptyList())
@@ -233,7 +239,9 @@ fun App(themeRepoOverride: ThemeRepository? = null) {
         themeRepoOverride ?: ThemeStore(app.prefs)
     }
     val controller = remember(repo, c, scope) { ThemeController(c, scope, repo) }
-    val u = remember(c, scope) { Ui(c, scope) }.also { it.themeController = controller }
+    val fullState = rememberSaveable { mutableStateOf(false) }
+    val wordsState = rememberSaveable { mutableStateOf(false) }
+    val u = remember(c, scope) { Ui(c, scope, fullState, wordsState) }.also { it.themeController = controller }
 
     ObserveThemeRepository(controller, repo)
     val activeProfile = controller.activeProfile

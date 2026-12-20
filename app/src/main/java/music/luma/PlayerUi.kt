@@ -1,5 +1,6 @@
 package music.luma
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -42,7 +43,9 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -57,14 +60,22 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +89,11 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import music.luma.Playback as P
+import music.luma.coverflow.CoverFlowController
+import music.luma.playerui.CoverFlowOverlay
+import music.luma.playerui.CoverFlowTags
+import music.luma.playerui.coverFlowArtworkGesture
+import music.luma.playerui.rememberCoverFlowState
 import music.luma.theme.ModuleSize
 import music.luma.themeui.ResolvedColors
 import music.luma.themeui.ThemeArtwork
@@ -183,7 +199,10 @@ fun SongHeader(bg: Backdrop, compact: Boolean) {
 }
 
 @Composable
-fun NowPlaying() {
+fun NowPlaying(
+    coverFlowController: CoverFlowController = P.coverFlow,
+    coverFlowHoldMs: Long = 1500L
+) {
     val u = ui
     val tokens = luma
     val colors = tokens.player
@@ -192,6 +211,44 @@ fun NowPlaying() {
     val layout = tokens.profile.playerLayout
     val isDefaultOrder = layout.map { it.id } == listOf("artwork", "metadata", "transport")
     val animateAmbient = u.playing && !u.words
+
+    val coverSnapshot by coverFlowController.state.collectAsState()
+    val coverFlowState = rememberCoverFlowState(coverFlowController, coverFlowHoldMs)
+    LaunchedEffect(coverSnapshot) { coverFlowState.onExternalSnapshot(coverSnapshot) }
+    val orientation = LocalConfiguration.current.orientation
+    var lastOrientation by remember { mutableIntStateOf(orientation) }
+    LaunchedEffect(orientation) {
+        if (orientation != lastOrientation) {
+            lastOrientation = orientation
+            coverFlowState.dismissImmediately()
+        }
+    }
+    LaunchedEffect(u.words, u.sheet) {
+        if (u.words || u.sheet.isNotEmpty()) coverFlowState.dismissImmediately()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, coverFlowState) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                coverFlowState.dismissImmediately()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            coverFlowState.dismissImmediately()
+        }
+    }
+    val windowInfo = LocalWindowInfo.current
+    var wasWindowFocused by remember { mutableStateOf(windowInfo.isWindowFocused) }
+    LaunchedEffect(windowInfo.isWindowFocused) {
+        val focused = windowInfo.isWindowFocused
+        if (wasWindowFocused && !focused) {
+            coverFlowState.dismissImmediately()
+        }
+        wasWindowFocused = focused
+    }
+    BackHandler(enabled = coverFlowState.isActive) { coverFlowState.dismissImmediately() }
 
     Box(
         Modifier
@@ -225,6 +282,9 @@ fun NowPlaying() {
             if (words) {
                 LyricsPage(bg)
             } else {
+                var overlayRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                var artworkBounds by remember { mutableStateOf<Rect?>(null) }
+                Box(Modifier.fillMaxSize().onGloballyPositioned { overlayRootCoords = it }) {
                 BoxWithConstraints(
                     Modifier
                         .fillMaxSize()
@@ -252,22 +312,26 @@ fun NowPlaying() {
                         ModuleSize.M -> available * 0.90f
                         ModuleSize.L -> available
                     }
+                    val chromeFade = Modifier.graphicsLayer { alpha = coverFlowState.chromeAlpha }
 
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .pointerInput(scroll) {
+                            .pointerInput(scroll, coverFlowState) {
                                 if (scroll) return@pointerInput
                                 var drag = 0f
                                 detectVerticalDragGestures(
                                     onDragStart = { drag = 0f },
                                     onDragEnd = {
+                                        if (coverFlowState.isActive) return@detectVerticalDragGestures
                                         if (drag > 85.dp.toPx()) u.full = false
                                         else if (drag < -65.dp.toPx()) u.words = true
                                     }
-                                ) { _, dy -> drag += dy }
+                                ) { _, dy ->
+                                    if (!coverFlowState.isActive) drag += dy
+                                }
                             }
-                            .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                            .then(if (scroll) Modifier.verticalScroll(rememberScrollState(), enabled = !coverFlowState.isActive) else Modifier),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         // Small-screen safeguard: always keep a reachable collapse/return button at top-left.
@@ -275,7 +339,8 @@ fun NowPlaying() {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp, bottom = 2.dp),
+                                    .padding(top = 4.dp, bottom = 2.dp)
+                                    .then(chromeFade),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(Modifier.testTag(ThemeTags.PLAYER_BACK_BTN)) {
@@ -302,6 +367,7 @@ fun NowPlaying() {
                                 Modifier
                                     .fillMaxWidth()
                                     .padding(top = 12.dp, bottom = 4.dp)
+                                    .then(chromeFade)
                                     .testTag(ThemeTags.PLAYER_ERROR_NOTICE)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(colors.sheetSurface)
@@ -321,12 +387,22 @@ fun NowPlaying() {
                                     song = P.current,
                                     colors = colors,
                                     size = effectiveArtSize,
-                                    playing = animateAmbient && style.effectIntensity > 0.01f,
+                                    playing = animateAmbient && !coverFlowState.isActive && style.effectIntensity > 0.01f,
                                     speed = style.motionSpeed,
+                                    modifier = Modifier
+                                        .testTag(CoverFlowTags.ARTWORK_TOUCH)
+                                        .onGloballyPositioned { coords ->
+                                            val root = overlayRootCoords
+                                            if (root != null && root.isAttached && coords.isAttached) {
+                                                artworkBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                                            }
+                                        }
+                                        .coverFlowArtworkGesture(coverFlowState, coverSnapshot)
+                                        .graphicsLayer { alpha = coverFlowState.restingArtworkAlpha(style.coverId) },
                                     onClick = { u.words = true }
                                 )
-                                "metadata" -> SongHeader(bg, false)
-                                "transport" -> Transport(bg)
+                                "metadata" -> Box(chromeFade) { SongHeader(bg, false) }
+                                "transport" -> Box(chromeFade) { Transport(bg) }
                             }
                             // Keep balanced default vertical rhythm when default order is active.
                             if (isDefaultOrder) {
@@ -339,6 +415,16 @@ fun NowPlaying() {
                         }
                         if (!isDefaultOrder) Spacer(Modifier.height(10.dp))
                     }
+                }
+                CoverFlowOverlay(
+                    state = coverFlowState,
+                    latestSnapshot = coverSnapshot,
+                    artworkBounds = artworkBounds,
+                    coverId = style.coverId,
+                    colors = colors,
+                    errorMessage = P.failure,
+                    modifier = Modifier.fillMaxSize()
+                )
                 }
             }
         }

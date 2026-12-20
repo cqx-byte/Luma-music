@@ -14,6 +14,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.*
 import kotlinx.coroutines.*
+import music.luma.coverflow.CoverFlowController
+import music.luma.coverflow.Media3CoverFlowController
 import org.json.*
 import java.io.File
 import java.io.IOException
@@ -22,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap
 object Playback {
     var current by mutableStateOf(demos.first())
     var queue by mutableStateOf(demos)
+    internal val coverFlowEngine = Media3CoverFlowController { queue }
+    val coverFlow: CoverFlowController get() = coverFlowEngine
     var player by mutableStateOf<Player?>(null)
     var failure by mutableStateOf("")
     var format by mutableStateOf("")
@@ -115,9 +119,12 @@ class MusicService:MediaSessionService(){
         session=MediaSession.Builder(this,exo).setSessionActivity(PendingIntent.getActivity(this,0,
             Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)).build()
         Playback.player=exo
+        Playback.coverFlowEngine.attach(exo)
         exo.addListener(object:Player.Listener{
             override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
-                val s=Playback.queue.find{it.id==mediaItem?.mediaId}?:return
+                val s=Playback.queue.getOrNull(exo.currentMediaItemIndex)
+                    ?.takeIf { it.id == mediaItem?.mediaId }
+                    ?: Playback.queue.find { it.id == mediaItem?.mediaId } ?: return
                 Playback.current=s
                 Playback.format=""
                 Playback.failure=""
@@ -187,7 +194,8 @@ class MusicService:MediaSessionService(){
     override fun onDestroy(){
         savePosition()
         scope.cancel()
-        Playback.player=null
+        Playback.coverFlowEngine.detach(exo)
+        if (Playback.player === exo) Playback.player=null
         session.release()
         exo.release()
         super.onDestroy()
