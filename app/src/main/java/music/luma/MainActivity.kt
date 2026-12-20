@@ -116,9 +116,10 @@ class Ui(
     var selected by mutableStateOf(demos.first())
     var rows by mutableStateOf<List<Entry>>(emptyList())
     var prefs by mutableStateOf<Preferences>(emptyPreferences())
-    var playing by mutableStateOf(false)
-    var position by mutableLongStateOf(0L)
-    var duration by mutableLongStateOf(0L)
+    private fun livePlayer() = P.player?.takeIf { android.os.Looper.myLooper() == it.applicationLooper }
+    var playing by mutableStateOf(livePlayer()?.isPlaying == true)
+    var position by mutableLongStateOf(livePlayer()?.currentPosition?.coerceAtLeast(0L) ?: 0L)
+    var duration by mutableLongStateOf(livePlayer()?.duration?.takeIf { it > 0 } ?: P.current.duration)
     var lyricStatus by mutableStateOf("")
     var lyricRetry by mutableIntStateOf(0)
     var lines by mutableStateOf<List<Line>>(emptyList())
@@ -126,7 +127,15 @@ class Ui(
     var chartError by mutableStateOf(false)
     var results by mutableStateOf<List<Song>>(emptyList())
     var query by mutableStateOf("")
-    var platform by mutableStateOf("wy")
+    private val searchPrefs = context.getSharedPreferences("search", Context.MODE_PRIVATE)
+    private var selectedPlatform by mutableStateOf(searchPrefs.getString("platform", null)
+        ?.takeIf { it in listOf("wy", "tx", "local") } ?: "wy")
+    var platform: String
+        get() = selectedPlatform
+        set(value) {
+            selectedPlatform = value
+            searchPrefs.edit().putString("platform", value).apply()
+        }
     var sourceBusy by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
@@ -300,22 +309,14 @@ fun App(themeRepoOverride: ThemeRepository? = null) {
             c.notice("设置读取失败，请重试")
         }.collect {
             u.prefs = it
-            P.preference = u.pref("quality", "auto")
-            val switching = P.active.isNotBlank() && P.active != u.pref("active")
-            P.active = u.pref("active")
-            P.capabilities = u.pref("caps").ifBlank { "{}" }
-            if (switching) {
-                P.overrides.clear()
-                P.artwork.clear()
-                val player = P.player
-                if (P.current.remote && player != null) {
-                    P.play(P.queue, P.current, player.currentPosition.coerceAtLeast(0), P.active.isNotEmpty() && player.playWhenReady)
-                }
-            }
         }
     }
-    LaunchedEffect(P.player) {
-        val p = P.player ?: return@LaunchedEffect
+    LaunchedEffect(P.player, u.full, P.current) {
+        val p = P.player
+        if (p == null) {
+            u.playing = false
+            return@LaunchedEffect
+        }
         while (isActive) {
             u.playing = p.isPlaying
             u.position = p.currentPosition.coerceAtLeast(0)

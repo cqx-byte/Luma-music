@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -428,11 +429,27 @@ fun PlayerLayoutEditor(
             .navigationBarsPadding()
             .testTag(ThemeTags.PLAYER_EDITOR)
     ) {
-        val compactHeight = maxHeight < 580.dp
-        val previewHeight = if (compactHeight) 158.dp else 238.dp
+        val sideBySide = maxWidth >= 600.dp && maxHeight < 580.dp
+        val previewHeight = when {
+            sideBySide -> (maxHeight - 90.dp).coerceIn(158.dp, 280.dp)
+            maxHeight < 580.dp -> 158.dp
+            else -> 238.dp
+        }
+        val scrollPreview = !sideBySide && maxHeight < 480.dp
+        val preview: @Composable () -> Unit = {
+            PlayerLivePreview(
+                draft = draft,
+                colors = previewPalette,
+                song = currentSong,
+                animate = previewMotion && draft.style.effectIntensity > 0.01f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(previewHeight)
+            )
+        }
 
-        Column(Modifier.fillMaxSize()) {
-            // Header clearly identifying scope: Player · Current Theme.
+        val header: @Composable () -> Unit = {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -463,20 +480,11 @@ fun PlayerLayoutEditor(
                 ) { previewMotion = !previewMotion }
             }
 
-            // Live interactive preview rendered using the actual theme engines!
-            PlayerLivePreview(
-                draft = draft,
-                colors = previewPalette,
-                song = currentSong,
-                animate = previewMotion && draft.style.effectIntensity > 0.01f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .height(previewHeight)
-            )
+            if (!scrollPreview) preview()
+        }
 
+        val controls: @Composable ColumnScope.() -> Unit = {
             Spacer(Modifier.height(10.dp))
-
             // 3-tab editor selector: Layout / Color / Mix-and-match.
             Row(
                 Modifier
@@ -518,6 +526,7 @@ fun PlayerLayoutEditor(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (scrollPreview) preview()
                 if (!isBuiltIn) {
                     val trimmed = draft.name.trim()
                     val nameError = when {
@@ -786,6 +795,18 @@ fun PlayerLayoutEditor(
                     }
                     Text("保存", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+
+        if (sideBySide) {
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(0.42f).verticalScroll(rememberScrollState())) { header() }
+                Column(Modifier.weight(0.58f), content = controls)
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                header()
+                controls()
             }
         }
     }

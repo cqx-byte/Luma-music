@@ -253,6 +253,7 @@ class ThemeController(
 
     fun openSaveAs(profile: ThemeProfile = playerDraft ?: activeProfile, revision: Long? = playerEditRevision ?: savedState?.revision) {
         if (!canWrite) return
+        if (actionError == ThemeError.STORAGE) clearActionError()
         saveAsSource = profile.copy(playerLayout = profile.playerLayout.map { it.copy() })
         saveAsRevision = revision
         saveAsError = ""
@@ -304,8 +305,11 @@ class ThemeController(
                     }
                     is ThemeResult.Error -> {
                         saveAsError = ThemeLabels.errorMessage(res.reason)
-                        actionError = res.reason
-                        actionMessage = saveAsError
+                        // A storage retry belongs to this dialog. The editor retries an in-place save.
+                        if (res.reason == ThemeError.CONFLICT) {
+                            actionError = res.reason
+                            actionMessage = saveAsError
+                        }
                     }
                 }
             } finally {

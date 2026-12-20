@@ -23,6 +23,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +54,10 @@ fun Sheets(bg: Backdrop) {
     val name = u.sheet
     val close = { u.sheet = "" }
     val c = u.context
-    var input by remember(name) { mutableStateOf(if (name == "昵称") u.pref("name", "Chinatsu") else "") }
+    val savedName = u.pref("name", "Chinatsu")
+    var input by remember(name, if (name == "昵称") savedName else "") {
+        mutableStateOf(if (name == "昵称") savedName else "")
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) u.scope.launch(Dispatchers.IO) {
             runCatching {
@@ -96,17 +101,23 @@ fun Sheets(bg: Backdrop) {
                 Label(if (name == "更多") s.title else name, 19, colors.text, bold = true, mod = Modifier.weight(1f))
                 Glyph(icons.Close, "关闭", 22, colors.dim, close)
             }
-            if (name == "播放队列") LazyColumn {
-                itemsIndexed(P.queue) { i, item ->
-                    Menu(
-                        item.title,
-                        if (P.current == item) icons.GraphicEq else icons.PlayArrow,
-                        item.artist,
-                        iconColor = if (P.current == item) colors.accent else colors.dim
-                    ) {
-                        p?.seekToDefaultPosition(i)
-                        if (p?.playbackState == Player.STATE_IDLE) p.prepare()
-                        p?.play(); close()
+            if (name == "播放队列") {
+                val snapshot by P.coverFlow.state.collectAsState()
+                val currentIndex = snapshot.currentIndex?.takeIf { P.queue.getOrNull(it) == P.current }
+                    ?: p?.currentMediaItemIndex?.takeIf { P.queue.getOrNull(it) == P.current }
+                LazyColumn {
+                    itemsIndexed(P.queue) { i, item ->
+                        val isCurrent = if (currentIndex != null) i == currentIndex else P.current == item
+                        Menu(
+                            item.title,
+                            if (isCurrent) icons.GraphicEq else icons.PlayArrow,
+                            item.artist,
+                            iconColor = if (isCurrent) colors.accent else colors.dim
+                        ) {
+                            p?.seekToDefaultPosition(i)
+                            if (p?.playbackState == Player.STATE_IDLE) p.prepare()
+                            p?.play(); close()
+                        }
                     }
                 }
             } else Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -157,10 +168,26 @@ fun Sheets(bg: Backdrop) {
                         u.scope.launch { u.library.clear(h) }; u.page = ""; close()
                     }
                     "音量" -> {
-                        var volume by remember { mutableFloatStateOf(p?.volume ?: 1f) }
+                        var volume by remember(p) { mutableFloatStateOf((p?.volume ?: 1f).coerceIn(0f, 1f)) }
+                        DisposableEffect(p) {
+                            if (p == null) return@DisposableEffect onDispose {}
+                            volume = p.volume.coerceIn(0f, 1f)
+                            val listener = object : Player.Listener {
+                                override fun onVolumeChanged(v: Float) {
+                                    volume = v.coerceIn(0f, 1f)
+                                }
+                            }
+                            p.addListener(listener)
+                            onDispose { p.removeListener(listener) }
+                        }
                         Slider(
                             volume,
-                            { volume = it; p?.volume = it },
+                            { next ->
+                                val player = p ?: return@Slider
+                                val clamped = next.coerceIn(0f, 1f)
+                                volume = clamped
+                                player.volume = clamped
+                            },
                             colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
                         )
                     }
@@ -173,7 +200,11 @@ fun Sheets(bg: Backdrop) {
                     "默认音质", "音质" -> {
                         val global = name == "默认音质"
                         val current = P.current
-                        val chosen = if (global) P.preference else P.overrides[current.id] ?: P.preference
+                        val activeSource = P.active
+                        val defaultQuality = u.pref("quality", P.preference)
+                        val chosen = if (global) defaultQuality else {
+                            activeSource.let { P.overrides[current.id] } ?: defaultQuality
+                        }
                         if (!global) Label(P.format.ifBlank { "尚未读取音频信息" }, 14, colors.dim, lines = 3)
                         if (!global && !current.remote) Label("本地文件以原始音质播放", 15, colors.dim, mod = Modifier.padding(vertical = 20.dp))
                         else {
@@ -188,7 +219,10 @@ fun Sheets(bg: Backdrop) {
                                     if (global) u.save("quality", q)
                                     else {
                                         P.overrides[current.id] = q
-                                        P.play(P.queue, current, u.position, p?.playWhenReady == true)
+                                        val pos = p?.currentPosition?.coerceAtLeast(0L) ?: u.position
+                                        val index = p?.currentMediaItemIndex?.takeIf { P.queue.getOrNull(it) == current }
+                                            ?: P.queue.indexOf(current)
+                                        P.play(P.queue, current, pos, p?.playWhenReady == true, index)
                                     }
                                     close()
                                 }

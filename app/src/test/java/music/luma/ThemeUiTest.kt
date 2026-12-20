@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -17,7 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import androidx.core.view.descendants
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.io.File
@@ -39,6 +45,8 @@ import music.luma.theme.ThemeResult
 import music.luma.theme.ThemeSamples
 import music.luma.theme.ThemeState
 import music.luma.themeui.ThemeController
+import music.luma.themeui.ThemeTags
+import music.luma.themeui.PlayerLayoutEditor
 import music.luma.themeui.ResolveGlobalPaletteEffect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,26 +70,98 @@ private class ErrorThemeRepository(private val error: ThemeError) : ThemeReposit
     override suspend fun deleteCustom(id: String, revision: Long) = ThemeResult.Error(error)
 }
 
+private fun captureNamed(activity: ComponentActivity, fileName: String, frames: Int = 20): Bitmap {
+    val looper = Shadows.shadowOf(Looper.getMainLooper())
+    val view = activity.window.decorView
+    repeat(frames) {
+        looper.idleFor(Duration.ofMillis(50))
+        Thread.sleep(20)
+    }
+    val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+    var result = -1
+    PixelCopy.request(activity.window, bitmap, { result = it }, Handler(Looper.getMainLooper()))
+    looper.idleFor(Duration.ofMillis(100))
+    check(result == PixelCopy.SUCCESS)
+    File("build/$fileName.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    return bitmap
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ThemeEditorTest {
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-160dpi")
+    fun landscapeEditorKeepsModulesAndSaveVisible() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            val a = activity.get()
+            a.setContent {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val controller = androidx.compose.runtime.remember {
+                    ThemeController(a, scope, FakeThemeRepository()).apply {
+                        accept(ThemeLoad.Loaded(ThemeResult.Ready(ThemePresets.defaults)))
+                        startPlayerEdit()
+                    }
+                }
+                androidx.compose.material3.MaterialTheme {
+                    androidx.compose.material3.Surface {
+                        PlayerLayoutEditor(controller, demos.first(), false) {}
+                    }
+                }
+            }
+            captureNamed(a, "ui_landscape_player_editor")
+            val root = (a.window.decorView as ViewGroup).descendants
+                .filterIsInstance<ViewRootForTest>().first().semanticsOwner.unmergedRootSemanticsNode
+            fun nodes(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::nodes)
+            val all = nodes(root)
+            fun bounds(tag: String) = all.single {
+                it.config.getOrNull(SemanticsProperties.TestTag) == tag
+            }.boundsInRoot
+            val artwork = bounds(ThemeTags.playerModule("artwork"))
+            val save = bounds(ThemeTags.SAVE_PLAYER_BTN)
+            assertTrue(artwork.width > 0 && artwork.height >= 48)
+            assertTrue(save.height > 0 && save.top >= artwork.bottom)
+        } finally {
+            activity.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun failedCopyCannotOfferAnInPlaceRetry() = runBlocking {
+        val repo = FakeThemeRepository()
+        val controller = ThemeController(RuntimeEnvironment.getApplication(), this, repo)
+        controller.accept(ThemeLoad.Loaded(ThemeResult.Ready(ThemePresets.defaults)))
+        val original = controller.activeProfile
+        val draft = original.copy(colorMode = ColorMode.GLOBAL)
+        controller.startPlayerEdit()
+        controller.updatePlayerDraft(draft)
+        controller.openSaveAs()
+        repo.failNextWrite = true
+        controller.confirmSaveAs("试用副本")
+        kotlinx.coroutines.yield()
+        assertTrue(controller.saveAsOpen && controller.saveAsError.isNotEmpty())
+        controller.closeSaveAs()
+        assertEquals(null, controller.actionError)
+        assertEquals(draft, controller.playerDraft)
+        assertEquals(original, controller.activeProfile)
+
+        controller.openSaveAs()
+        repo.failNextWrite = true
+        controller.confirmSaveAs("试用副本")
+        kotlinx.coroutines.yield()
+        controller.confirmSaveAs("试用副本")
+        kotlinx.coroutines.yield()
+        assertEquals("试用副本", controller.activeProfile.name)
+        assertEquals(draft.colorMode, controller.activeProfile.colorMode)
+        assertEquals(original, controller.themes.single { it.id == original.id })
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h890dp-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ThemeUiTest {
-
-    private fun captureNamed(activity: ComponentActivity, fileName: String, frames: Int = 20): Bitmap {
-        val looper = Shadows.shadowOf(Looper.getMainLooper())
-        val view = activity.window.decorView
-        repeat(frames) {
-            looper.idleFor(Duration.ofMillis(50))
-            Thread.sleep(20)
-        }
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        var result = -1
-        PixelCopy.request(activity.window, bitmap, { result = it }, Handler(Looper.getMainLooper()))
-        looper.idleFor(Duration.ofMillis(100))
-        check(result == PixelCopy.SUCCESS)
-        File("build/$fileName.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return bitmap
-    }
 
     @Test
     fun renderAllThemesMixAndEditors() {

@@ -7,6 +7,8 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.*
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.*
@@ -14,10 +16,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.catch
 import music.luma.coverflow.CoverFlowController
 import music.luma.coverflow.Media3CoverFlowController
 import org.json.*
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -33,8 +35,21 @@ object Playback {
     var preference by mutableStateOf("auto")
     var active by mutableStateOf("")
     var capabilities by mutableStateOf("{}")
-    val overrides=ConcurrentHashMap<String,String>()
+    val overrides = TrackQuality { active }
     val artwork=mutableStateMapOf<String,String>()
+    internal fun updateSource(settings: Preferences) {
+        val next = settings[stringPreferencesKey("active")].orEmpty()
+        val switching = active.isNotBlank() && next != active
+        preference = settings[stringPreferencesKey("quality")] ?: "auto"
+        capabilities = settings[stringPreferencesKey("caps")].orEmpty().ifBlank { "{}" }
+        active = next
+        if (switching) {
+            artwork.clear()
+            val p = player ?: return
+            if (current.remote) play(queue, current, p.currentPosition.coerceAtLeast(0),
+                active.isNotEmpty() && p.playWhenReady, p.currentMediaItemIndex)
+        }
+    }
     fun supports(song:Song,action:String):Boolean {
         val a=JSONObject(capabilities).optJSONObject(song.platform)?.optJSONArray("actions")?:return false
         return (0 until a.length()).any{a.optString(it)==action}
@@ -53,7 +68,7 @@ object Playback {
             }
         }
     }
-    fun play(songs:List<Song>,s:Song,position:Long=0,auto:Boolean=true){
+    fun play(songs:List<Song>,s:Song,position:Long=0,auto:Boolean=true,index:Int=songs.indexOf(s)){
         if(songs.isEmpty())return
         val p=player?:return
         failure=""
@@ -64,7 +79,7 @@ object Playback {
                 .setUri(if(it.remote)"luma://track/"+Uri.encode(it.id) else it.uri)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(it.title).setArtist(it.artist)
                     .setAlbumTitle(it.album).setArtworkUri(it.art.takeIf(String::isNotBlank)?.let(Uri::parse)).build()).build()
-        },songs.indexOf(s).coerceAtLeast(0),position)
+        },index.coerceIn(songs.indices),position)
         p.playWhenReady=auto
         if(auto)p.prepare()
     }
@@ -78,9 +93,7 @@ class MusicService:MediaSessionService(){
     private lateinit var session:MediaSession
     private lateinit var exo:ExoPlayer
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
-    private val state by lazy{getSharedPreferences("playback",0)}
-    private val writer=Dispatchers.IO.limitedParallelism(1)
-    private val file by lazy{File(filesDir,"queue.json")}
+    private val store by lazy { PlaybackStore(this) }
     private val failures=ConcurrentHashMap<String,MutableSet<String>>()
     private val last=ConcurrentHashMap<String,String>()
     private fun resolve(spec:DataSpec):DataSpec {
@@ -118,8 +131,21 @@ class MusicService:MediaSessionService(){
         }
         session=MediaSession.Builder(this,exo).setSessionActivity(PendingIntent.getActivity(this,0,
             Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)).build()
+        Playback.overrides.attach(this)
+        store.restoreControls(exo)
         Playback.player=exo
         Playback.coverFlowEngine.attach(exo)
+        val resume = runCatching { store.restore() }.getOrElse {
+            notice("播放队列读取失败，已保留原记录")
+            ResumePoint(demos, 0, 0)
+        }
+        Playback.play(resume.songs, resume.songs[resume.index], resume.position, false, resume.index)
+        scope.launch {
+            prefs.data.catch { error ->
+                if (error !is IOException) throw error
+                notice("音源设置读取失败，请重试")
+            }.collect { Playback.updateSource(it) }
+        }
         exo.addListener(object:Player.Listener{
             override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                 val s=Playback.queue.getOrNull(exo.currentMediaItemIndex)
@@ -130,13 +156,13 @@ class MusicService:MediaSessionService(){
                 Playback.failure=""
                 failures.clear()
                 last.clear()
-                val copy=Playback.queue
-                scope.launch(writer){
-                    val temp=File(filesDir,"queue.tmp")
-                    temp.writeText(JSONArray(copy.map{it.json}).toString())
-                    temp.renameTo(file)
-                }
+                savePosition()
             }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo, reason: Int) = savePosition()
+            override fun onRepeatModeChanged(repeatMode: Int) = store.saveControls(exo)
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = store.saveControls(exo)
+            override fun onVolumeChanged(volume: Float) = store.saveControls(exo)
             override fun onIsPlayingChanged(isPlaying:Boolean){
                 if(isPlaying){
                     Playback.failure=""
@@ -165,12 +191,8 @@ class MusicService:MediaSessionService(){
                 notice(Playback.failure)
             }
         })
-        val songs=runCatching{
-            val arr=JSONArray(file.readText())
-            List(arr.length()){Song(arr.getString(it))}
-        }.getOrNull()?.takeIf{it.isNotEmpty()}?:demos
-        Playback.play(songs,songs.find{it.id==state.getString("id","")}?:songs.first(),state.getLong("ms",0),false)
         scope.launch{
+            var elapsed = 0
             while(isActive){
                 delay(1000)
                 if(Playback.sleepUntil in 1..System.currentTimeMillis()){
@@ -183,12 +205,17 @@ class MusicService:MediaSessionService(){
                     Playback.format=listOfNotNull(mime,if(f.bitrate>0)"${f.bitrate/1000} kbps" else null,
                         if(f.sampleRate>0)"${f.sampleRate/1000f} kHz" else null,bits?.let{"$it bit"}).joinToString(" · ")
                 }
-                if(exo.isPlaying && exo.currentPosition/1000%5==0L)savePosition()
+                if (exo.isPlaying && ++elapsed >= 5) {
+                    savePosition()
+                    elapsed = 0
+                }
             }
         }
     }
     private fun savePosition(){
-        state.edit().putString("id",exo.currentMediaItem?.mediaId).putLong("ms",exo.currentPosition).apply()
+        val index = exo.currentMediaItemIndex
+        if (Playback.queue.getOrNull(index)?.id != exo.currentMediaItem?.mediaId) return
+        store.save(Playback.queue, index, exo.currentPosition)
     }
     override fun onGetSession(controllerInfo:MediaSession.ControllerInfo)=session
     override fun onDestroy(){

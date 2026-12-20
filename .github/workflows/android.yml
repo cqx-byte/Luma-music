@@ -1,4 +1,4 @@
-name: Android debug build
+name: Android preview (separate test app)
 on: workflow_dispatch
 permissions:
   contents: read
@@ -14,12 +14,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: node --test tests/bridge.test.cjs
+      - run: node --test tests/bridge.test.cjs tests/release.test.mjs
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
-      - run: ./gradlew assembleDebug
+      - run: ./gradlew testDebugUnitTest assemblePreview
       - uses: actions/upload-artifact@v4
         with:
-          name: android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: android-preview
+          path: app/build/outputs/apk/preview/app-preview.apk
           if-no-files-found: error
-      - run: ./gradlew testDebugUnitTest

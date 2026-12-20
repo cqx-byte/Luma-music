@@ -1,0 +1,97 @@
+name: Android signed APK
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: luma-android-sign
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: node --test tests/bridge.test.cjs tests/release.test.mjs
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
+      - run: ./gradlew testDebugUnitTest assembleRelease
+      - name: Check tracked Room schemas
+        run: test -z "$(git status --porcelain -- app/schemas)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-internal
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    environment: android-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-internal
+      - name: Fetch previous published APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          # Only the first fixed-key release can follow a legacy debug APK.
+          case "$latest" in
+            ""|v0.1.[0-4]) ;;
+            *) gh release download "$latest" --pattern 'Luma-Music-*.apk' --output previous.apk ;;
+          esac
+      - name: Sign with the protected release key
+        env:
+          KEYSTORE_B64: ${{ secrets.LUMA_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.LUMA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?missing key}" "${KEY_PASSWORD:?missing password}"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/luma.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          unset KEYSTORE_B64
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/zipalign" -c -P 16 4 app-release-unsigned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias luma --ks-pass env:KEY_PASSWORD \
+            --key-pass env:KEY_PASSWORD --out "Luma-Music-$GITHUB_REF_NAME.apk" app-release-unsigned.apk
+      - name: Check package, certificate and upgrade order
+        env:
+          LUMA_CERT_SHA256: ${{ vars.LUMA_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          previous=()
+          if [[ -f previous.apk ]]; then previous=(previous.apk); fi
+          node scripts/verify-apk.mjs "Luma-Music-$GITHUB_REF_NAME.apk" "$GITHUB_REF_NAME" "${previous[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luma-Music-${{ github.ref_name }}
+          path: Luma-Music-*.apk
+          if-no-files-found: error

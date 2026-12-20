@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -68,8 +69,8 @@ fun SettingsPage() {
     val colors = luma.global
     val themeController = u.themeController
     val activeTheme = themeController?.activeProfile
-    val size = u.pref("font", "31").toInt()
-    val offset = u.pref("offset", "0").toInt()
+    val size = u.pref("font", "31").toIntOrNull()?.coerceIn(23, 40) ?: 31
+    val offset = u.pref("offset", "0").toIntOrNull() ?: 0
     LazyColumn(Modifier.fillMaxSize(), contentPadding = margins) {
         item {
             Top("设置")
@@ -112,7 +113,7 @@ fun SettingsPage() {
             Spacer(Modifier.height(8.dp))
             Menu("昵称", subtitle = u.pref("name", "Chinatsu")) { u.sheet = "昵称" }
             Menu("音源管理", subtitle = u.sourceLabel()) { u.page = "音源管理" }
-            Menu("默认音质", subtitle = qualities[P.preference] ?: "自动") { u.sheet = "默认音质" }
+            Menu("默认音质", subtitle = qualities[u.pref("quality", P.preference)] ?: "自动") { u.sheet = "默认音质" }
             Label("自动模式在 Wi-Fi 下优先无损，计费网络优先 320 kbps。", 13, colors.dim, lines = 3)
             Spacer(Modifier.height(32.dp))
             Label("歌词", 21, colors.text, bold = true)
@@ -122,7 +123,10 @@ fun SettingsPage() {
             Label("字号 · $size sp", 15, colors.text)
             Slider(
                 size.toFloat(),
-                { u.save("font", it.toInt().toString()) },
+                { v ->
+                    val next = v.roundToInt().coerceIn(23, 40)
+                    if (next != size) u.save("font", next.toString())
+                },
                 valueRange = 23f..40f,
                 steps = 16,
                 colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)

@@ -438,7 +438,28 @@ fun Transport(bg: Backdrop) {
     val tokens = luma
     val colors = tokens.player
     var shuffle by remember(p) { mutableStateOf(p?.shuffleModeEnabled == true) }
-    var loop by remember(p) { mutableIntStateOf(p?.repeatMode ?: Player.REPEAT_MODE_OFF) }
+    var loop by remember(p) {
+        mutableIntStateOf(
+            (p?.repeatMode ?: Player.REPEAT_MODE_OFF)
+                .takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL }
+                ?: Player.REPEAT_MODE_OFF
+        )
+    }
+    DisposableEffect(p) {
+        if (p == null) return@DisposableEffect onDispose {}
+        shuffle = p.shuffleModeEnabled
+        loop = p.repeatMode.takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL } ?: Player.REPEAT_MODE_OFF
+        val listener = object : Player.Listener {
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                shuffle = shuffleModeEnabled
+            }
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                loop = repeatMode.takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL } ?: Player.REPEAT_MODE_OFF
+            }
+        }
+        p.addListener(listener)
+        onDispose { p.removeListener(listener) }
+    }
     val dimControl = colors.text.copy(alpha = 0.62f)
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -454,19 +475,20 @@ fun Transport(bg: Backdrop) {
                 22,
                 if (shuffle || loop != 0) colors.accent else colors.text
             ) {
+                val player = p ?: run { u.context.notice("播放器连接中"); return@Glyph }
+                var nextShuffle = shuffle
+                var nextLoop = loop
                 when {
-                    shuffle -> { shuffle = false; loop = 1 }
-                    loop == 1 -> loop = 2
-                    loop == 2 -> loop = 0
-                    else -> shuffle = true
+                    nextShuffle -> { nextShuffle = false; nextLoop = Player.REPEAT_MODE_ONE }
+                    nextLoop == Player.REPEAT_MODE_ONE -> nextLoop = Player.REPEAT_MODE_ALL
+                    nextLoop == Player.REPEAT_MODE_ALL -> nextLoop = Player.REPEAT_MODE_OFF
+                    else -> { nextShuffle = true; nextLoop = Player.REPEAT_MODE_OFF }
                 }
-                p?.shuffleModeEnabled = shuffle
-                p?.repeatMode = when (loop) {
-                    1 -> Player.REPEAT_MODE_ONE
-                    2 -> Player.REPEAT_MODE_ALL
-                    else -> Player.REPEAT_MODE_OFF
-                }
-                u.context.notice(if (shuffle) "随机播放" else listOf("顺序播放", "单曲循环", "列表循环")[loop])
+                shuffle = nextShuffle
+                loop = nextLoop
+                player.shuffleModeEnabled = nextShuffle
+                player.repeatMode = nextLoop
+                u.context.notice(if (nextShuffle) "随机播放" else listOf("顺序播放", "单曲循环", "列表循环")[nextLoop])
             }
             Glyph(icons.FastRewind, "上一首", 39, colors.text) {
                 if (p?.hasPreviousMediaItem() == true) p.seekToPreviousMediaItem() else p?.seekTo(0)
@@ -496,15 +518,26 @@ private fun PlaybackProgress(bg: Backdrop) {
     val tokens = luma
     val colors = tokens.player
     var seek by remember(P.current) { mutableFloatStateOf(-1f) }
-    val dur = u.duration.coerceAtLeast(1)
-    val pos = if (seek >= 0) (seek * dur).toLong() else u.position.coerceIn(0L, dur)
+    val knownDur = u.duration
+    val pos = when {
+        seek >= 0 && knownDur > 0 -> (seek * knownDur).toLong()
+        knownDur > 0 -> u.position.coerceIn(0L, knownDur)
+        else -> u.position.coerceAtLeast(0L)
+    }
+    val progress = if (knownDur > 0) (pos.toFloat() / knownDur).coerceIn(0f, 1f) else 0f
     ThemeProgressBar(
-        value = (pos.toFloat() / dur).coerceIn(0f, 1f),
+        value = progress,
         controlId = tokens.style.controlId,
         colors = colors,
-        onValueChange = { seek = it },
+        onValueChange = { if (knownDur > 0) seek = it },
         onValueChangeFinished = {
-            if (seek >= 0) P.player?.seekTo((dur * seek).toLong())
+            if (seek >= 0 && knownDur > 0) {
+                val target = (knownDur * seek).toLong()
+                P.player?.let { player ->
+                    player.seekTo(target)
+                    u.position = target
+                }
+            }
             seek = -1f
         }
     )
@@ -525,7 +558,7 @@ private fun PlaybackProgress(bg: Backdrop) {
             Spacer(Modifier.width(5.dp))
             Label(P.format.substringBefore(" · ").ifBlank { "音质" }, 12, colors.text, bold = true)
         }
-        Label("-" + clock(dur - pos), 13, colors.text.copy(alpha = 0.76f))
+        Label("-" + clock((knownDur - pos).coerceAtLeast(0L)), 13, colors.text.copy(alpha = 0.76f))
     }
 }
 
